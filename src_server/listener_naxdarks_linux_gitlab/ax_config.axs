@@ -46,6 +46,11 @@ function ListenerUI(mode_create)
     spinPollMs.setRange(500, 60000);
     spinPollMs.setValue(3000);
 
+    let labelUA = form.create_label("User-Agent:");
+    let editUA = form.create_textline();
+    editUA.setPlaceholder("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+    editUA.setText("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+
     let layout = form.create_gridlayout();
     layout.addWidget(labelURL,          0, 0);
     layout.addWidget(editURL,           0, 1);
@@ -65,6 +70,8 @@ function ListenerUI(mode_create)
     layout.addWidget(spinPollAttempts,  7, 1);
     layout.addWidget(labelPollMs,       8, 0);
     layout.addWidget(spinPollMs,        8, 1);
+    layout.addWidget(labelUA,           9, 0);
+    layout.addWidget(editUA,            9, 1);
 
     let container = form.create_container();
     container.put("gitlab_url",       editURL);
@@ -76,6 +83,7 @@ function ListenerUI(mode_create)
     container.put("encrypt_key",      editEncKey);
     container.put("poll_attempts",    spinPollAttempts);
     container.put("poll_interval_ms", spinPollMs);
+    container.put("user_agent",       editUA);
 
     let panel = form.create_panel();
     panel.setLayout(layout);
@@ -83,7 +91,7 @@ function ListenerUI(mode_create)
     return {
         ui_panel: panel,
         ui_container: container,
-        ui_height: 420,
-        ui_width: 520
+        ui_height: 460,
+        ui_width: 560
     }
 }

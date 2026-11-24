@@ -335,12 +335,16 @@ func (p *PluginAgent) BuildPayload(profile adaptix.BuildProfile, agentProfiles [
 		}
 	}
 
+	// Default User-Agent (Chrome 131 on Windows 10, matches proxy CONNECT expectations)
+	const defaultUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
 	// Graph transport parameters — extracted from listener config
 	graphAccount   := ""
 	graphContainer := ""
 	graphSasToken  := ""
 	graphPollMs    := 3000
 	graphPollMax   := 15
+	graphUA        := defaultUA
 	if isGraph && len(profile.ListenerProfiles) > 0 {
 		var lpCfg map[string]any
 		if err3 := json.Unmarshal(profile.ListenerProfiles[0].Profile, &lpCfg); err3 == nil {
@@ -349,6 +353,7 @@ func (p *PluginAgent) BuildPayload(profile adaptix.BuildProfile, agentProfiles [
 			if v, ok := lpCfg["sas_token"].(string); ok       { graphSasToken = v }
 			if v, ok := lpCfg["poll_interval_ms"].(float64); ok && v > 0 { graphPollMs = int(v) }
 			if v, ok := lpCfg["poll_attempts"].(float64); ok && v > 0    { graphPollMax = int(v) }
+			if v, ok := lpCfg["user_agent"].(string); ok && v != ""      { graphUA = v }
 		}
 		if graphAccount == "" || graphContainer == "" || graphSasToken == "" {
 			return nil, "", fmt.Errorf("graph mode requires storage_account, container_name and sas_token from the listener config")
@@ -363,6 +368,7 @@ func (p *PluginAgent) BuildPayload(profile adaptix.BuildProfile, agentProfiles [
 	gitlabPath    := ""
 	gitlabPollMs  := 3000
 	gitlabPollMax := 15
+	gitlabUA      := defaultUA
 	if isGitLab && len(profile.ListenerProfiles) > 0 {
 		var lpCfg map[string]any
 		if err3 := json.Unmarshal(profile.ListenerProfiles[0].Profile, &lpCfg); err3 == nil {
@@ -373,6 +379,7 @@ func (p *PluginAgent) BuildPayload(profile adaptix.BuildProfile, agentProfiles [
 			if v, ok := lpCfg["repo_path"].(string); ok                { gitlabPath = v }
 			if v, ok := lpCfg["poll_interval_ms"].(float64); ok && v > 0 { gitlabPollMs = int(v) }
 			if v, ok := lpCfg["poll_attempts"].(float64); ok && v > 0    { gitlabPollMax = int(v) }
+			if v, ok := lpCfg["user_agent"].(string); ok && v != ""      { gitlabUA = v }
 		}
 		if gitlabToken == "" || gitlabProject == "" {
 			return nil, "", fmt.Errorf("gitlab mode requires access_token and project_id from the listener config")
@@ -492,6 +499,8 @@ func (p *PluginAgent) BuildPayload(profile adaptix.BuildProfile, agentProfiles [
 		fmt.Fprintf(&gbuf, "#define NAX_GRAPH_CONTAINER_LEN %du\n\n", len(graphContainer))
 		writeNaxCharWriteMacro(&gbuf, "NAX_GRAPH_SAS_TOKEN_WRITE", graphSasToken)
 		fmt.Fprintf(&gbuf, "#define NAX_GRAPH_SAS_TOKEN_LEN %du\n\n", len(graphSasToken))
+		writeNaxCharWriteMacro(&gbuf, "NAX_HTTP_UA_WRITE", graphUA)
+		fmt.Fprintf(&gbuf, "#define NAX_HTTP_UA_LEN      %du\n\n", len(graphUA))
 		fmt.Fprintf(&gbuf, "#define NAX_GRAPH_POLL_MS    %d\n", graphPollMs)
 		fmt.Fprintf(&gbuf, "#define NAX_GRAPH_POLL_MAX   %d\n", graphPollMax)
 		fmt.Fprintf(&gbuf, "#define NAX_SLEEP_MS         %d\n", sleepMs)
@@ -518,6 +527,8 @@ func (p *PluginAgent) BuildPayload(profile adaptix.BuildProfile, agentProfiles [
 		fmt.Fprintf(&glbuf, "#define NAX_GITLAB_BRANCH_LEN %du\n\n", len(gitlabBranch))
 		writeNaxCharWriteMacro(&glbuf, "NAX_GITLAB_REPO_PATH_WRITE", gitlabPath)
 		fmt.Fprintf(&glbuf, "#define NAX_GITLAB_REPO_PATH_LEN %du\n\n", len(gitlabPath))
+		writeNaxCharWriteMacro(&glbuf, "NAX_HTTP_UA_WRITE", gitlabUA)
+		fmt.Fprintf(&glbuf, "#define NAX_HTTP_UA_LEN      %du\n\n", len(gitlabUA))
 		fmt.Fprintf(&glbuf, "#define NAX_GITLAB_POLL_MS   %d\n", gitlabPollMs)
 		fmt.Fprintf(&glbuf, "#define NAX_GITLAB_POLL_MAX  %d\n", gitlabPollMax)
 		fmt.Fprintf(&glbuf, "#define NAX_SLEEP_MS         %d\n", sleepMs)

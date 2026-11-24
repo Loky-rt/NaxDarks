@@ -48,6 +48,9 @@ type TransportConfig struct {
 	PollIntervalMs int    `json:"poll_interval_ms"`
 	EncryptKey     string `json:"encrypt_key"`
 	AgentCrc       string `json:"agent_crc"`
+
+	// Transport evasion
+	UserAgent string `json:"user_agent"` // HTTP User-Agent sent on all requests (incl. proxy CONNECT)
 }
 
 type extenderListener struct {
@@ -147,6 +150,9 @@ func (p *PluginListener) Create(name, config string, customData []byte) (adaptix
 		if conf.AgentCrc == "" {
 			conf.AgentCrc = "deadbeef"
 		}
+		if conf.UserAgent == "" {
+			conf.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+		}
 		if conf.StorageAccount == "" || conf.StorageKey == "" || conf.ContainerName == "" {
 			return nil, adaptix.ListenerData{}, nil, fmt.Errorf("blob mode requires storage_account, storage_key and container_name")
 		}
@@ -207,6 +213,7 @@ func (l *extenderListener) Edit(config string) (adaptix.ListenerData, []byte, er
 	if conf.PollInterval > 0   { l.config.PollInterval = conf.PollInterval }
 	if conf.PollAttempts > 0   { l.config.PollAttempts = conf.PollAttempts }
 	if conf.PollIntervalMs > 0 { l.config.PollIntervalMs = conf.PollIntervalMs }
+	if conf.UserAgent != ""    { l.config.UserAgent = conf.UserAgent }
 	l.transport.Config = l.config
 
 	status := "stopped"

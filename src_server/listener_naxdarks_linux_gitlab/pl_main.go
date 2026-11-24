@@ -47,6 +47,9 @@ type TransportConfig struct {
 	// Crypto / identity
 	EncryptKey string `json:"encrypt_key"` // 32-char hex AES-128 key
 	AgentCrc   string `json:"agent_crc"`   // 8-char hex watermark matching NAX_LISTENER_WM
+
+	// Transport evasion
+	UserAgent string `json:"user_agent"` // HTTP User-Agent sent on all requests (incl. proxy CONNECT)
 }
 
 type extenderListener struct {
@@ -91,6 +94,9 @@ func (p *PluginListener) Create(name, config string, customData []byte) (adaptix
 		}
 		if conf.PollInterval <= 0 {
 			conf.PollInterval = 5
+		}
+		if conf.UserAgent == "" {
+			conf.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 		}
 
 		// Required fields
@@ -149,6 +155,7 @@ func (l *extenderListener) Edit(config string) (adaptix.ListenerData, []byte, er
 	if conf.PollInterval > 0    { l.config.PollInterval = conf.PollInterval }
 	if conf.PollAttempts > 0    { l.config.PollAttempts = conf.PollAttempts }
 	if conf.PollIntervalMs > 0  { l.config.PollIntervalMs = conf.PollIntervalMs }
+	if conf.UserAgent != ""     { l.config.UserAgent = conf.UserAgent }
 	l.transport.Config = l.config
 
 	status := "stopped"
