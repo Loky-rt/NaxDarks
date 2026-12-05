@@ -90,10 +90,10 @@ ifeq ($(NAX_TCP_MODE),bind)
              $(RVVM_SRC) $(RVVM_ASYNC) \
              src/Transport/tcp_bind.c
   ifeq ($(SSL_LIBS),)
-    SSL_LIBS  := $(shell pkg-config --libs   openssl 2>/dev/null || echo -lssl -lcrypto)
+    SSL_LIBS  := -lssl -lcrypto
   endif
   ifeq ($(SSL_CFLAGS),)
-    SSL_CFLAGS := $(shell pkg-config --cflags openssl 2>/dev/null)
+    SSL_CFLAGS :=
   endif
   CFLAGS      += $(SSL_CFLAGS)
   LDFLAGS_EXTRA := $(SSL_LIBS)
@@ -110,16 +110,15 @@ else ifeq ($(NAX_TCP_MODE),https)
              src/Transport/https.c \
              src/Transport/https_profile.c
   # libcurl (replaces hand-rolled OpenSSL TLS/HTTP).
-  # Uses pkg-config when available; falls back to -lcurl.
   # For cross-compile set CURL_CFLAGS / CURL_LIBS manually, e.g.:
   #   make NAX_TCP_MODE=https CC=aarch64-linux-gnu-gcc \
   #        CURL_CFLAGS="-I/usr/include/aarch64-linux-gnu" \
   #        CURL_LIBS="-L/usr/lib/aarch64-linux-gnu -lcurl"
   ifeq ($(CURL_LIBS),)
-    CURL_LIBS  := $(shell pkg-config --libs   libcurl 2>/dev/null || echo -lcurl)
+    CURL_LIBS  := -lcurl
   endif
   ifeq ($(CURL_CFLAGS),)
-    CURL_CFLAGS := $(shell pkg-config --cflags libcurl 2>/dev/null)
+    CURL_CFLAGS :=
   endif
   CFLAGS  += $(CURL_CFLAGS)
   LDFLAGS  = -pie -Wl,-Bstatic -lpthread -lz -Wl,-Bdynamic \
@@ -136,10 +135,10 @@ else ifeq ($(NAX_TCP_MODE),graph)
              $(RVVM_SRC) $(RVVM_ASYNC) \
              src/Transport/graph.c
   ifeq ($(CURL_LIBS),)
-    CURL_LIBS  := $(shell pkg-config --libs   libcurl 2>/dev/null || echo -lcurl)
+    CURL_LIBS  := -lcurl
   endif
   ifeq ($(CURL_CFLAGS),)
-    CURL_CFLAGS := $(shell pkg-config --cflags libcurl 2>/dev/null)
+    CURL_CFLAGS :=
   endif
   CFLAGS        += $(CURL_CFLAGS)
   LDFLAGS_EXTRA := $(CURL_LIBS) -lssl -lcrypto
@@ -154,10 +153,10 @@ else ifeq ($(NAX_TCP_MODE),gitlab)
              $(RVVM_SRC) $(RVVM_ASYNC) \
              src/Transport/gitlab.c
   ifeq ($(CURL_LIBS),)
-    CURL_LIBS  := $(shell pkg-config --libs   libcurl 2>/dev/null || echo -lcurl)
+    CURL_LIBS  := -lcurl
   endif
   ifeq ($(CURL_CFLAGS),)
-    CURL_CFLAGS := $(shell pkg-config --cflags libcurl 2>/dev/null)
+    CURL_CFLAGS :=
   endif
   CFLAGS        += $(CURL_CFLAGS)
   LDFLAGS_EXTRA := $(CURL_LIBS) -lssl -lcrypto
@@ -175,10 +174,10 @@ else
   #   SSL_CFLAGS="-I/usr/include/aarch64-linux-gnu"
   #   SSL_LIBS="-L/usr/lib/aarch64-linux-gnu -lssl -lcrypto"
   ifeq ($(SSL_LIBS),)
-    SSL_LIBS  := $(shell pkg-config --libs   openssl 2>/dev/null || echo -lssl -lcrypto)
+    SSL_LIBS  := -lssl -lcrypto
   endif
   ifeq ($(SSL_CFLAGS),)
-    SSL_CFLAGS := $(shell pkg-config --cflags openssl 2>/dev/null)
+    SSL_CFLAGS :=
   endif
   CFLAGS        += $(SSL_CFLAGS)
   LDFLAGS_EXTRA := $(SSL_LIBS)

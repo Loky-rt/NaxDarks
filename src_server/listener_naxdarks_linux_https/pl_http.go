@@ -444,7 +444,7 @@ func (s *httpServer) beaconHandler(w http.ResponseWriter, r *http.Request, beaco
 		_ = i // profile index unused without debug logging
 	}
 	if clientData == nil {
-		naxListenerLogErr("beaconHandler: all profile decode attempts failed beacon=%s method=%s bodyLen=%d profiles=%d", beaconID, r.Method, len(rawBody), len(profilesToTry))
+		//naxListenerLogErr("beaconHandler: all profile decode attempts failed beacon=%s method=%s bodyLen=%d profiles=%d", beaconID, r.Method, len(rawBody), len(profilesToTry))
 		s.errorHandler(w, r)
 		return
 	}
