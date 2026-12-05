@@ -49,7 +49,11 @@ STUB_GEN_SRC    := $(STUB_DIR)/gen_stub_payload.c
 BOF_SDK_DIR := deps/elf-bof
 BOF_SDK_INC := $(BOF_SDK_DIR)/include
 
-CFLAGS := -D_GNU_SOURCE -Os -Wall -Wextra -I $(BOF_SDK_INC) \
+RVVM_DIR    := deps/rvvm
+RVVM_SRC    := $(RVVM_DIR)/rvvm_nax.c
+RVVM_ASYNC  := $(RVVM_DIR)/rvvm_async.c
+
+CFLAGS := -D_GNU_SOURCE -Os -Wall -Wextra -I $(BOF_SDK_INC) -I $(RVVM_DIR) \
           -Wno-unused-parameter \
           -Wno-stringop-truncation \
           -Wno-format-truncation \
@@ -83,6 +87,7 @@ ifeq ($(NAX_TCP_MODE),bind)
              src/Core/sysinfo.c src/Commands/commands.c \
              src/Commands/tunnel.c \
              src/Commands/zip.c \
+             $(RVVM_SRC) $(RVVM_ASYNC) \
              src/Transport/tcp_bind.c
   ifeq ($(SSL_LIBS),)
     SSL_LIBS  := $(shell pkg-config --libs   openssl 2>/dev/null || echo -lssl -lcrypto)
@@ -101,6 +106,7 @@ else ifeq ($(NAX_TCP_MODE),https)
              src/Core/sysinfo.c src/Commands/commands.c \
              src/Commands/tunnel.c \
              src/Commands/zip.c \
+             $(RVVM_SRC) $(RVVM_ASYNC) \
              src/Transport/https.c \
              src/Transport/https_profile.c
   # libcurl (replaces hand-rolled OpenSSL TLS/HTTP).
@@ -127,6 +133,7 @@ else ifeq ($(NAX_TCP_MODE),graph)
              src/Core/sysinfo.c src/Commands/commands.c \
              src/Commands/tunnel.c \
              src/Commands/zip.c \
+             $(RVVM_SRC) $(RVVM_ASYNC) \
              src/Transport/graph.c
   ifeq ($(CURL_LIBS),)
     CURL_LIBS  := $(shell pkg-config --libs   libcurl 2>/dev/null || echo -lcurl)
@@ -144,6 +151,7 @@ else ifeq ($(NAX_TCP_MODE),gitlab)
              src/Core/sysinfo.c src/Commands/commands.c \
              src/Commands/tunnel.c \
              src/Commands/zip.c \
+             $(RVVM_SRC) $(RVVM_ASYNC) \
              src/Transport/gitlab.c
   ifeq ($(CURL_LIBS),)
     CURL_LIBS  := $(shell pkg-config --libs   libcurl 2>/dev/null || echo -lcurl)
@@ -161,6 +169,7 @@ else
              src/Core/sysinfo.c src/Commands/commands.c \
              src/Commands/tunnel.c \
              src/Commands/zip.c \
+             $(RVVM_SRC) $(RVVM_ASYNC) \
              src/Transport/tcp.c
   # TLS via OpenSSL — for cross-compile ARM64:
   #   SSL_CFLAGS="-I/usr/include/aarch64-linux-gnu"

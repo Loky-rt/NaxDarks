@@ -9,12 +9,12 @@ NaxDarks implements a **Malleable C2 Profile v2** system for HTTPS transport. Pr
 The HTTPS transport uses a two-phase communication model:
 
 1. **Pre-profile (bootstrap)**
-   The agent connects with hardcoded defaults (`/news/feed`, `/api/submit`, `X-Beacon-Id` header). It sends a REGISTER frame encrypted with AES-128-CBC. The server responds with a **PROFILE frame** (raw AES-CBC, no encoding).
+   The agent connects using the pre-profile settings configured by the operator in the listener (`pre_get_uri`, `pre_post_uri`, `pre_beacon_hdr`). It sends a REGISTER frame encrypted with AES-128-CBC. The server responds with a **PROFILE frame** (raw AES-CBC, no encoding).
 
 2. **Post-profile (malleable)**
    Once the agent applies the profile, all subsequent communication uses the URI rotation, header/cookie/parameter placement, body encoding, XOR masking, and response decoding defined in the profile.
 
-> **Important:** The REGISTER request is **always** sent pre-profile. The server always accepts `X-Beacon-Id` as a bootstrap header regardless of what `beacon_id_header` the profile defines. This ensures new agents can register even after runtime profile changes.
+> **Important:** The REGISTER request is **always** sent pre-profile. The server always accepts the configured `pre_beacon_hdr` as a bootstrap header regardless of what `beacon_id_header` the profile defines. This ensures new agents can register even after runtime profile changes.
 
 ---
 
@@ -44,7 +44,7 @@ The HTTPS transport uses a two-phase communication model:
 |-------|------|-------------|
 | `hosts` | `array` | C2 callback hosts in `"host:port"` format. Used for host rotation. |
 | `user_agent` | `string` | User-Agent header on all requests. |
-| `beacon_id_header` | `string` | Header name for the beacon session ID after profile load. Pre-profile always uses `X-Beacon-Id`. |
+| `beacon_id_header` | `string` | Header name for the beacon session ID after profile load. Pre-profile uses the `pre_beacon_hdr` listener setting, which is independent of this field. |
 | `rotation` | `string` | URI rotation mode: `"sequential"` or `"random"`. |
 | `server_error` | `object` | HTTP response sent when the server rejects a request. |
 | `get` | `object` | Configuration for GET (heartbeat) requests. |

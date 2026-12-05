@@ -263,6 +263,7 @@ func (p *PluginAgent) BuildPayload(profile adaptix.BuildProfile, agentProfiles [
 
 	aesKey           := "00000000000000000000000000000000"
 	listenerBindPort := "4444"
+	listenerBindHost := "0.0.0.0"
 	listenerC2Host   := ""
 	listenerC2Port   := "4444"
 	var callbackHosts []string
@@ -271,6 +272,7 @@ func (p *PluginAgent) BuildPayload(profile adaptix.BuildProfile, agentProfiles [
 			EncryptKey     string   `json:"encrypt_key"`
 			BindPort       any      `json:"bind_port"`
 			PortBind       any      `json:"port_bind"`
+			BindHost       string   `json:"bind_host"`
 			C2Host         string   `json:"c2_host"`
 			C2Port         any      `json:"c2_port"`
 			TcpMode        string   `json:"tcp_mode"`
@@ -302,6 +304,7 @@ func (p *PluginAgent) BuildPayload(profile adaptix.BuildProfile, agentProfiles [
 				if port != "" && listenerC2Port == "4444" { listenerC2Port = port }
 			}
 			callbackHosts = listenerCfg.CallbacksHosts
+			if listenerCfg.BindHost != "" { listenerBindHost = listenerCfg.BindHost }
 			if listenerCfg.TcpMode != "" { tcpMode = listenerCfg.TcpMode }
 			switch v := listenerCfg.C2Port.(type) {
 			case float64: listenerC2Port = fmt.Sprintf("%.0f", v)
@@ -452,7 +455,8 @@ func (p *PluginAgent) BuildPayload(profile adaptix.BuildProfile, agentProfiles [
 		// busy-loop sending heartbeats to the parent.
 		_ = os.Remove(filepath.Join(srcDir, "include", "nax_config.h"))
 		makeArgs = append(makeArgs, "NAX_TCP_MODE=bind",
-			fmt.Sprintf("NAX_BIND_PORT=%s", listenerBindPort))
+			fmt.Sprintf("NAX_BIND_PORT=%s", listenerBindPort),
+			fmt.Sprintf("NAX_BIND_HOST=%s", listenerBindHost))
 		suffix = "_bind"
 	} else if isHttps {
 		// Locate OpenSSL headers for cross-compilation.

@@ -604,8 +604,11 @@ static void async_result_sender(uint32_t task_id, uint8_t status,
     free(frame);
 }
 
+extern void nax_rvvm_async_drain(void (*cb)(uint32_t, uint8_t, const char *, uint32_t, void *), void *user_data);
+
 static void nax_drain_async_results(NaxAgent *a) {
     nax_async_drain(async_result_sender, a);
+    nax_rvvm_async_drain(async_result_sender, a);
 }
 
 void nax_tcp_main(NaxAgent *a)

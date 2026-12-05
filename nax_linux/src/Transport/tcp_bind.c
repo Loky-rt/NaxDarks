@@ -620,9 +620,12 @@ static void bind_async_cb(uint32_t task_id, uint8_t status,
     free(frame);
 }
 
+extern void nax_rvvm_async_drain(void (*cb)(uint32_t, uint8_t, const char *, uint32_t, void *), void *user_data);
+
 static void nax_bind_drain_async(NaxAgent *a, int sock) {
     bind_drain_ctx_t ctx = { a, sock };
     nax_async_drain(bind_async_cb, &ctx);
+    nax_rvvm_async_drain(bind_async_cb, &ctx);
 }
 
 void nax_tcp_bind_main(NaxAgent *a) {

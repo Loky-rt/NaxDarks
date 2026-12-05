@@ -1111,6 +1111,8 @@ static uint8_t cmd_unlink(NaxAgent *a, NaxTask *t,
 /* Wire: [bof_size(4LE)][bof_bytes][args_size(4LE)][args]  — entry always "go" */
 #include "elf_bof.h"
 #include "bof_async.h"
+#include "rvvm_nax.h"
+#include "rvvm_async.h"
 
 static uint8_t cmd_bof(NaxAgent *a, NaxTask *t, uint8_t **out, uint32_t *out_len)
 {
@@ -1166,6 +1168,61 @@ static uint8_t cmd_bof(NaxAgent *a, NaxTask *t, uint8_t **out, uint32_t *out_len
 
 bad:
     *out = (uint8_t *)strdup("bof: malformed args");
+    *out_len = (uint32_t)strlen((char *)*out);
+    return NAX_STATUS_ERR;
+}
+
+/* ===== BOF execution (RISC-V VM) ===== */
+/* Same wire format as cmd_bof: [bof_size(4LE)][bof_bytes][args_size(4LE)][args]
+ * but bof_bytes is a static RV32 musl ELF instead of a relocatable .o */
+static uint8_t cmd_bof_rv(NaxAgent *a, NaxTask *t, uint8_t **out, uint32_t *out_len)
+{
+    (void)a;
+    if (!t->args || t->args_len < 8) {
+        *out = (uint8_t *)strdup("bof_rv: insufficient data");
+        *out_len = (uint32_t)strlen((char *)*out);
+        return NAX_STATUS_ERR;
+    }
+
+    uint8_t *p = t->args;
+    uint32_t rem = t->args_len;
+
+    /* Read RISC-V ELF content */
+    if (rem < 4) goto bad;
+    uint32_t bof_size = p[0] | (p[1]<<8) | (p[2]<<16) | (p[3]<<24);
+    p += 4; rem -= 4;
+    if (bof_size > rem) goto bad;
+    const uint8_t *bof_data = p;
+    p += bof_size; rem -= bof_size;
+
+    /* Read packed args */
+    uint32_t bof_args_len = 0;
+    const uint8_t *bof_args = NULL;
+    if (rem >= 4) {
+        bof_args_len = p[0] | (p[1]<<8) | (p[2]<<16) | (p[3]<<24);
+        p += 4; rem -= 4;
+        if (bof_args_len > 0 && bof_args_len <= rem) {
+            bof_args = p;
+        } else {
+            bof_args_len = 0;
+        }
+    }
+
+    /* Launch RISC-V VM in background thread — single slot, non-blocking */
+    int rc = nax_rvvm_async_start(t->task_id, bof_data, bof_size,
+                                  bof_args, bof_args_len);
+    if (rc < 0) {
+        *out = (uint8_t *)strdup("bof_rv: VM slot busy (max 1 concurrent RV32 BOF)");
+        *out_len = (uint32_t)strlen((char *)*out);
+        return NAX_STATUS_ERR;
+    }
+
+    *out = NULL;
+    *out_len = 0;
+    return NAX_STATUS_ASYNC;
+
+bad:
+    *out = (uint8_t *)strdup("bof_rv: malformed args");
     *out_len = (uint32_t)strlen((char *)*out);
     return NAX_STATUS_ERR;
 }
@@ -1254,8 +1311,21 @@ bad:
 static uint8_t cmd_bof_jobs(NaxAgent *a, NaxTask *t, uint8_t **out, uint32_t *out_len)
 {
     (void)a; (void)t;
-    char buf[1024];
-    int n = nax_async_list(buf, sizeof(buf));
+    char buf[1280];
+    int n = nax_async_list(buf, sizeof(buf) - 128);
+
+    int rv_busy = nax_rvvm_async_busy();
+
+    /* If RV32 is running, strip the "no active jobs" line from ELF-BOF list */
+    if (rv_busy && strstr(buf, "(no active jobs)")) {
+        n = 0;
+        buf[0] = '\0';
+    }
+
+    /* Append RV32 slot only when occupied — aligned with ELF-BOF list */
+    if (rv_busy)
+        n += snprintf(buf + n, sizeof(buf) - n, "  Job #8  rv32     running\n");
+
     *out = (uint8_t *)strdup(buf);
     *out_len = (uint32_t)n;
     return NAX_STATUS_OK;
@@ -1270,13 +1340,27 @@ static uint8_t cmd_bof_kill(NaxAgent *a, NaxTask *t, uint8_t **out, uint32_t *ou
         return NAX_STATUS_ERR;
     }
     int idx = (int)(t->args[0] | (t->args[1]<<8) | (t->args[2]<<16) | (t->args[3]<<24));
-    if (nax_async_kill(idx) == 0) {
+
+    int kill_ok = 0;
+
+    if (idx == 8) {
+        /* RV32 interpreter slot */
+        kill_ok = (nax_rvvm_async_kill() == 0);
+    } else {
+        /* ELF-BOF async slots 0-7 */
+        kill_ok = (nax_async_kill(idx) == 0);
+    }
+
+    if (kill_ok) {
         uint32_t killed_task_id = 0;
-        if (idx >= 0 && idx < NAX_MAX_ASYNC_JOBS) {
+        if (idx == 8) {
+            killed_task_id = nax_rvvm_async_task_id();
+        } else if (idx >= 0 && idx < NAX_MAX_ASYNC_JOBS) {
             killed_task_id      = g_job_task_ids[idx];
             g_job_task_ids[idx] = 0;
         }
-        char msg[64]; snprintf(msg, sizeof(msg), "Async job #%d killed", idx);
+        const char *kind = (idx == 8) ? "RV32" : "Async";
+        char msg[64]; snprintf(msg, sizeof(msg), "%s job #%d killed", kind, idx);
         uint32_t msglen = (uint32_t)strlen(msg);
         /* Response layout: [task_id(4 LE)][text message] */
         uint8_t *resp = (uint8_t *)malloc(4 + msglen);
@@ -1332,6 +1416,7 @@ const char *nax_cmd_name(uint8_t cmd_id)
     case NAX_CMD_BOF_ASYNC:          return "bof_async";
     case NAX_CMD_BOF_JOBS:           return "bof_jobs";
     case NAX_CMD_BOF_KILL:           return "bof_kill";
+    case NAX_CMD_BOF_RV:             return "bof_rv";
     case NAX_CMD_PROFILE_UPDATE:     return "profile_update";
     case NAX_CMD_TUNNEL_CONNECT_TCP: return "tunnel_connect_tcp";
     case NAX_CMD_TUNNEL_WRITE_TCP:   return "tunnel_write_tcp";
@@ -1386,6 +1471,7 @@ uint8_t nax_dispatch(NaxAgent *a, NaxTask *t,
     case NAX_CMD_BOF_ASYNC:         return cmd_bof_async(a, t, out, out_len);
     case NAX_CMD_BOF_JOBS:          return cmd_bof_jobs(a, t, out, out_len);
     case NAX_CMD_BOF_KILL:          return cmd_bof_kill(a, t, out, out_len);
+    case NAX_CMD_BOF_RV:            return cmd_bof_rv(a, t, out, out_len);
 
     /* Tunnel commands (implemented in tunnel.c) */
     case NAX_CMD_TUNNEL_CONNECT_TCP: return nax_cmd_tunnel_connect_tcp(a, t, out, out_len);

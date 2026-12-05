@@ -46,6 +46,7 @@ const (
 	CMD_BOF_ASYNC    byte = 0x51
 	CMD_BOF_JOBS     byte = 0x52
 	CMD_BOF_KILL     byte = 0x53
+	CMD_BOF_RV       byte = 0x54
 	CMD_PROFILE_UPDATE    byte = 0x3A
 	CMD_DOWNLOAD_CANCEL   byte = 0x2D
 )
@@ -531,6 +532,60 @@ func CreateCommand(agentData adaptix.AgentData, args map[string]any) (adaptix.Ta
 		return adaptix.TaskData{Type: adaptix.TASK_TYPE_TASK, Sync: true, Data: bofData},
 			adaptix.ConsoleMessageData{Status: adaptix.MESSAGE_INFO,
 				Message: fmt.Sprintf("Async BOF running (%d bytes) — result on completion", bofSize)}, nil
+
+	case "bof_rv":
+		bofB64, _ := args["file"].(string)
+		if bofB64 == "" {
+			return adaptix.TaskData{}, adaptix.ConsoleMessageData{},
+				fmt.Errorf("bof_rv: RISC-V ELF file required")
+		}
+		bofBytes, decErr := base64.StdEncoding.DecodeString(bofB64)
+		if decErr != nil {
+			return adaptix.TaskData{}, adaptix.ConsoleMessageData{},
+				fmt.Errorf("bof_rv: base64 decode: %w", decErr)
+		}
+		if len(bofBytes) < 52 {
+			return adaptix.TaskData{}, adaptix.ConsoleMessageData{},
+				fmt.Errorf("bof_rv: file too small to be a valid ELF32 executable")
+		}
+		// Validate ELF magic + RISC-V machine type
+		if bofBytes[0] != 0x7f || bofBytes[1] != 'E' || bofBytes[2] != 'L' || bofBytes[3] != 'F' {
+			return adaptix.TaskData{}, adaptix.ConsoleMessageData{},
+				fmt.Errorf("bof_rv: not an ELF file — expected static RV32 musl executable")
+		}
+		if bofBytes[4] != 1 { // ELFCLASS32
+			return adaptix.TaskData{}, adaptix.ConsoleMessageData{},
+				fmt.Errorf("bof_rv: not a 32-bit ELF — expected RV32")
+		}
+		var packedArgs []byte
+		if argSpec, ok := args["args"].(string); ok && argSpec != "" {
+			decoded, b64Err := base64.StdEncoding.DecodeString(argSpec)
+			if b64Err == nil && len(decoded) >= 4 {
+				packedArgs = decoded
+			} else {
+				packed, packErr := packBofArgs(argSpec)
+				if packErr != nil {
+					return adaptix.TaskData{}, adaptix.ConsoleMessageData{},
+						fmt.Errorf("bof_rv: args pack: %w", packErr)
+				}
+				packedArgs = packed
+			}
+		}
+		bofSize := len(bofBytes)
+		argsSize := len(packedArgs)
+		innerLen := 4 + bofSize + 4 + argsSize
+		bofData := make([]byte, 5+innerLen)
+		bofData[0] = CMD_BOF_RV
+		binary.LittleEndian.PutUint32(bofData[1:5], uint32(innerLen))
+		binary.LittleEndian.PutUint32(bofData[5:9], uint32(bofSize))
+		copy(bofData[9:9+bofSize], bofBytes)
+		binary.LittleEndian.PutUint32(bofData[9+bofSize:13+bofSize], uint32(argsSize))
+		if argsSize > 0 {
+			copy(bofData[13+bofSize:], packedArgs)
+		}
+		return adaptix.TaskData{Type: adaptix.TASK_TYPE_TASK, Sync: true, Data: bofData},
+			adaptix.ConsoleMessageData{Status: adaptix.MESSAGE_INFO,
+				Message: fmt.Sprintf("RISC-V BOF queued (%d bytes) — VM execution", bofSize)}, nil
 
 	case "jobs":
 		data := []byte{CMD_BOF_JOBS, 0, 0, 0, 0}

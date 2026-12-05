@@ -13,7 +13,7 @@ func formatResult(cmdId byte, rawText string) (displayText, clearText string) {
 	// show a generic marker on [+] and the full output below.
 	case CMD_LS, CMD_PS_LIST, CMD_SHELL, CMD_PS_RUN,
 		CMD_CAT, CMD_ENV, CMD_WHOAMI, CMD_DOWNLOAD,
-		CMD_IFCONFIG, CMD_BOF_JOBS, CMD_BOF_ASYNC, CMD_BOF:
+		CMD_IFCONFIG, CMD_BOF_JOBS, CMD_BOF_ASYNC, CMD_BOF, CMD_BOF_RV:
 
 		lines := strings.Split(strings.TrimSpace(rawText), "\n")
 		if len(lines) <= 1 {

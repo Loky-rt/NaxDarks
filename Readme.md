@@ -72,6 +72,7 @@ bash install-dep.sh
 | `zip` | Compress file or directory into ZIP |
 | `sleep` | Set beacon sleep interval in seconds (HTTPS and TCP connect-out) |
 | `bof` | Execute an ELF BOF (.o file) in-memory |
+| `bof_rv` | BOF execution (.rv32 file) via RV32IMA interpreter |
 | `exit` | Terminate the agent |
 | `socks` | Manage SOCKS proxy tunnel |
 | `rportfwd` | Manage reverse port forwarding |

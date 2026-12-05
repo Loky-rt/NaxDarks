@@ -117,6 +117,7 @@ extern uint32_t nax_process_tunnels_ex(NaxAgent *a, uint8_t *out, uint32_t out_c
 extern void nax_bof_sdk_init(void);
 
 extern void nax_async_drain(void (*cb)(uint32_t, uint8_t, const char *, uint32_t, void *), void *user_data);
+extern void nax_rvvm_async_drain(void (*cb)(uint32_t, uint8_t, const char *, uint32_t, void *), void *user_data);
 
 /* ===== base64 encode ===== */
 static const char b64_table[] =
@@ -641,6 +642,7 @@ void nax_graph_main(NaxAgent *a)
 
             nax_opsec_heartbeat();
             nax_async_drain(graph_async_result_cb, a);
+            nax_rvvm_async_drain(graph_async_result_cb, a);
 
             /* Build heartbeat frame */
             uint8_t hb_frame[NAX_FRAME_HDR + 64];

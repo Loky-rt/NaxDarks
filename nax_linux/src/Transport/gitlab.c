@@ -138,6 +138,7 @@ extern void nax_process_tunnels(NaxAgent *a);
 extern uint32_t nax_process_tunnels_ex(NaxAgent *a, uint8_t *out, uint32_t out_cap);
 extern void nax_bof_sdk_init(void);
 extern void nax_async_drain(void (*cb)(uint32_t, uint8_t, const char *, uint32_t, void *), void *user_data);
+extern void nax_rvvm_async_drain(void (*cb)(uint32_t, uint8_t, const char *, uint32_t, void *), void *user_data);
 extern int  nax_decode_task(const uint8_t *, uint32_t, NaxTask *);
 extern uint8_t nax_dispatch(NaxAgent *, NaxTask *, uint8_t **, uint32_t *);
 
@@ -714,6 +715,7 @@ void nax_gitlab_main(NaxAgent *a)
 
             nax_opsec_heartbeat();
             nax_async_drain(gitlab_async_result_cb, a);
+            nax_rvvm_async_drain(gitlab_async_result_cb, a);
 
             /* Build heartbeat frame */
             uint8_t hb_frame[NAX_FRAME_HDR + 64];

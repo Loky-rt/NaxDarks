@@ -66,6 +66,7 @@
 #define NAX_CMD_BOF_ASYNC    0x51u
 #define NAX_CMD_BOF_JOBS     0x52u
 #define NAX_CMD_BOF_KILL     0x53u
+#define NAX_CMD_BOF_RV       0x54u  /* RISC-V VM BOF execution */
 #define NAX_CMD_LINK         0x38u
 
 /* Tunnel wire command IDs — must match pl_tunnels.go cmdTunnel* constants */

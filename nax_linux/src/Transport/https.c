@@ -845,9 +845,12 @@ static void https_async_cb(uint32_t task_id, uint8_t status,
     https_send_result(a, task_id, status, (uint8_t *)output, output_len);
 }
 
+extern void nax_rvvm_async_drain(void (*cb)(uint32_t, uint8_t, const char *, uint32_t, void *), void *user_data);
+
 static void nax_https_drain_async(NaxAgent *a)
 {
     nax_async_drain(https_async_cb, a);
+    nax_rvvm_async_drain(https_async_cb, a);
 }
 
 /* ===== main agent loop ===== */
@@ -1052,8 +1055,20 @@ void nax_https_main(NaxAgent *a)
             if (had_tasks || has_pivot_data) continue;
 
             /* Apply pending profile */
-            if (nax_profile_apply_pending())
+            if (nax_profile_apply_pending()) {
                 DBG("pending profile applied");
+                /* Profile changed — reset host rotation so the new
+                 * callback list takes effect immediately.  Without
+                 * this, g_cur_host keeps pointing at the old host
+                 * and every subsequent heartbeat goes to the wrong
+                 * server even though g_profile already has the new
+                 * callbacks. */
+                g_host_idx = 0;
+                g_host_ok  = 0;
+                https_select_host(a);
+                DBG("host updated to %s:%u after profile change",
+                    g_cur_host[0] ? g_cur_host : "?", g_cur_port);
+            }
 
             /* Profile burst: skip sleep */
             if (a->cfg.profile_burst_until > 0 &&
