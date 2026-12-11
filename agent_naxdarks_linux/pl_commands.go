@@ -551,11 +551,11 @@ func CreateCommand(agentData adaptix.AgentData, args map[string]any) (adaptix.Ta
 		// Validate ELF magic + RISC-V machine type
 		if bofBytes[0] != 0x7f || bofBytes[1] != 'E' || bofBytes[2] != 'L' || bofBytes[3] != 'F' {
 			return adaptix.TaskData{}, adaptix.ConsoleMessageData{},
-				fmt.Errorf("bof_rv: not an ELF file — expected static RV32 musl executable")
+				fmt.Errorf("bof_rv: not an ELF file — expected static RV64 musl executable")
 		}
-		if bofBytes[4] != 1 { // ELFCLASS32
+		if bofBytes[4] != 2 { // ELFCLASS64
 			return adaptix.TaskData{}, adaptix.ConsoleMessageData{},
-				fmt.Errorf("bof_rv: not a 32-bit ELF — expected RV32")
+				fmt.Errorf("bof_rv: not a 64-bit ELF — expected RV64")
 		}
 		var packedArgs []byte
 		if argSpec, ok := args["args"].(string); ok && argSpec != "" {
@@ -585,7 +585,7 @@ func CreateCommand(agentData adaptix.AgentData, args map[string]any) (adaptix.Ta
 		}
 		return adaptix.TaskData{Type: adaptix.TASK_TYPE_TASK, Sync: true, Data: bofData},
 			adaptix.ConsoleMessageData{Status: adaptix.MESSAGE_INFO,
-				Message: fmt.Sprintf("RISC-V BOF queued (%d bytes) — VM execution", bofSize)}, nil
+				Message: fmt.Sprintf("RISC-V VM execution queued (%d bytes)", bofSize)}, nil
 
 	case "jobs":
 		data := []byte{CMD_BOF_JOBS, 0, 0, 0, 0}

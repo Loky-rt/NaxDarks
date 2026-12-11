@@ -1,0 +1,7 @@
+extender_type: "service"
+extender_file: "service_crunner.so"
+ax_file: "ax_config.axs"
+
+service_name: "CRunner"
+service_config: |
+  zig_path: "zig"

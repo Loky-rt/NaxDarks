@@ -48,7 +48,8 @@ type httpServer struct {
 	sslCert    []byte
 	sslKey     []byte
 	uri        map[string]struct{} // bootstrap URIs (pre-profile)
-	hbHeader   string              // legacy header name for beaconID fallback
+	hbHeader     string            // legacy header name for beaconID fallback
+	preBeaconHdr string            // pre-profile beacon header (survives rebuildBeaconIDHeaders)
 	encryptKey []byte              // raw 16 bytes
 	profileRaw string
 	profile    *ProfileConfig
@@ -203,13 +204,13 @@ func newHTTPServer(name, config string, ts Teamserver) (*httpServer, error) {
 	// The Linux agent sends REGISTER with X-Beacon-Id (profile not loaded yet),
 	// then switches to the profile's beacon_id_hdr for subsequent GETs.
 	// Accept both the profile's beacon header and the pre-profile header
-	preBeaconHdr := "X-Beacon-Id"
+	s.preBeaconHdr = "X-Beacon-Id"
 	if v, ok := cfg["pre_beacon_hdr"].(string); ok && v != "" {
-		preBeaconHdr = v
+		s.preBeaconHdr = v
 	}
 	s.beaconIDHeaders = []string{hbHeader}
-	if preBeaconHdr != hbHeader {
-		s.beaconIDHeaders = append(s.beaconIDHeaders, preBeaconHdr)
+	if s.preBeaconHdr != hbHeader {
+		s.beaconIDHeaders = append(s.beaconIDHeaders, s.preBeaconHdr)
 	}
 	s.loadProfileOverrides()
 	return s, nil

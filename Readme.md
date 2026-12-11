@@ -25,11 +25,12 @@ Forget depending on Python or Bash on the target machine. NaxDarks executes comp
 - **BOF execution** - In-memory execution of C object files (.o) with full Beacon-compatible API
 - **Asynchronous BOFs** - background execution via threading, cooperative cancellation, and job management
 - **OPSEC** - anti-debug, anti-VM, and self-destruct capabilities (compile-time optional)
-- **Sleep Obfuscation** - Sensitive data only (Transport HTTPS)
+- **Sleep Obfuscation** - Sensitive data only (Transport HTTPS, GitLab, Azure)
 - **Proxy-aware** - auto-detects system HTTP proxy and tunnels through HTTP CONNECT with Basic auth support
 - **Stub packer** - ELF agent wrapped in encrypted loader, fileless execution via `O_TMPFILE + execveat`, `kernel keyring`, or `memfd_create` fallback
 - **.rodata encryption** - XOR-encrypted string table for .so builds, decrypted at load time
 - **Configurable pre-profile** - GET/POST URIs, headers and User-Agent set per listener
+- **CRunner** - Write and execute pure C code on agents directly from the Adaptix UI; compiled server-side to `RV64` and executed via the `RISC-V` interpreter
 
 ## Quick Start
 
@@ -72,7 +73,7 @@ bash install-dep.sh
 | `zip` | Compress file or directory into ZIP |
 | `sleep` | Set beacon sleep interval in seconds (HTTPS and TCP connect-out) |
 | `bof` | Execute an ELF BOF (.o file) in-memory |
-| `bof_rv` | BOF execution (.rv32 file) via RV32IMA interpreter |
+| `bof_rv` | BOF execution (.rv64 file) via RV64IMA interpreter |
 | `exit` | Terminate the agent |
 | `socks` | Manage SOCKS proxy tunnel |
 | `rportfwd` | Manage reverse port forwarding |
@@ -116,6 +117,20 @@ A container-scoped SAS token (90-day validity, `rwdl` permissions) is auto-gener
 Dead-drop transport using the GitLab Repository Files API. The agent commits check-in and result files to a branch in a GitLab repository; the C2 listener polls the same repository via the API. The agent never connects to the C2 — all traffic goes to `gitlab.com:443` (or a configured self-hosted instance).
 
 Because GitLab serializes commits per branch, the agent enforces a per-cycle limit on the number of files uploaded to avoid commit conflicts. Conflicts are retried automatically with backoff. The access token, project ID, and URL are embedded using per-byte volatile write macros.
+
+---
+
+## CRunner
+
+CRunner is a service extender that provides a C code execution environment integrated into the Adaptix UI. Write C code in the built-in editor (or pick from templates), and CRunner compiles it server-side with `zig cc` targeting `riscv64-linux-musl`, then sends the resulting static binary to the selected agent for execution via `bof_rv`.
+
+Built-in templates: System Info, Process List, TCP Connections, Read File, Directory Listing, HTTP Connect.
+
+Requires `zig` installed on the teamserver.
+
+> Install zig: https://ziglang.org/download/
+
+![img1](img/img_3.png)
 
 ---
 

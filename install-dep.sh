@@ -17,8 +17,8 @@ echo ""
 
 echo -e "${YELLOW}[1/4] Base toolchain...${NC}"
 $SUDO apt-get update -qq
-$SUDO apt-get install -y -qq build-essential pkg-config > /dev/null 2>&1
-echo -e "${GREEN}  ✓${NC} gcc, make, pkg-config"
+$SUDO apt-get install -y -qq build-essential > /dev/null 2>&1
+echo -e "${GREEN}  ✓${NC} gcc, make"
 
 echo -e "${YELLOW}[2/4] x86_64 libraries...${NC}"
 $SUDO apt-get install -y -qq libssl-dev libcurl4-openssl-dev zlib1g-dev > /dev/null 2>&1

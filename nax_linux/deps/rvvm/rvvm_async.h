@@ -51,7 +51,7 @@ int nax_rvvm_async_busy(void);
 int nax_rvvm_async_kill(void);
 
 /*
- * Returns the task_id of the currently occupied RV32 slot,
+ * Returns the task_id of the currently occupied RV64 slot,
  * or 0 if the slot is free.
  */
 uint32_t nax_rvvm_async_task_id(void);

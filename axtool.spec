@@ -1,4 +1,20 @@
 extenders:
+  - name: service_crunner
+    version: 0.1.0
+    type: service
+    description: "Execute pure C code on agents via RISC-V interpreter"
+    author: DarksBlack
+    min_server_version: "v2.0"
+    source: CRunner
+    build:
+      - go build -buildmode=plugin -o service_crunner.so .
+    release:
+      globs:
+        - "*.so"
+        - "ax_config.axs"
+        - "config.yaml"
+        - "guest.ld"
+
   - name: listener_naxdarks_linux_https
     version: 0.1.0
     type: listener

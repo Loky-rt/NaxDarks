@@ -8,9 +8,11 @@ Install all build dependencies (x64 + ARM64 cross-compilation):
 bash install-dep.sh
 ```
 
-This installs: `gcc`, `make`, `pkg-config`, `gcc-aarch64-linux-gnu`, `libssl-dev`, `libcurl4-openssl-dev`, `zlib1g-dev` (x64 + arm64).
+This installs: `gcc`, `make`, `gcc-aarch64-linux-gnu`, `libssl-dev`, `libcurl4-openssl-dev`, `zlib1g-dev` (x64 + arm64).
 
 Go 1.26.5+ is required for the server plugins — install from [go.dev/dl](https://go.dev/dl/).
+
+Zig is required by the CRunner extender to compile guest programs (`riscv64-linux-musl` target) — install from [ziglang.org/download](https://ziglang.org/download/).
 
 ---
 
@@ -36,8 +38,11 @@ Go 1.26.5+ is required for the server plugins — install from [go.dev/dl](https
 
 ```bash
 ./dist/axtool adaptix.spec ext uninstall agent_naxdarks_linux -c
-./dist/axtool adaptix.spec ext uninstall listener_naxdarks_linux_tcp -c
 ./dist/axtool adaptix.spec ext uninstall listener_naxdarks_linux_https -c
+./dist/axtool adaptix.spec ext uninstall listener_naxdarks_linux_tcp -c
+./dist/axtool adaptix.spec ext uninstall listener_naxdarks_linux_graph -c
+./dist/axtool adaptix.spec ext uninstall listener_naxdarks_linux_gitlab -c
+./dist/axtool adaptix.spec ext uninstall service_crunner -c
 ```
 
 The `-c` flag removes compiled artifacts.
@@ -51,6 +56,9 @@ The `-c` flag removes compiled artifacts.
 | `agent_naxdarks_linux` | Agent plugin (`.so`) | Handles agent builds, command dispatch, result processing |
 | `listener_naxdarks_linux_https` | Listener plugin (`.so`) | HTTPS listener with malleable C2 profile support |
 | `listener_naxdarks_linux_tcp` | Listener plugin (`.so`) | TCP connect-out/pivot listener |
+| `listener_naxdarks_linux_graph` | Listener plugin (`.so`) | Azure/Graph dead-drop listener |
+| `listener_naxdarks_linux_gitlab` | Listener plugin (`.so`) | GitLab Repository Files dead-drop listener |
+| `service_crunner` | Service plugin (`.so`) | Execute pure C code on agents via RISC-V interpreter |
 
 ---
 
@@ -66,3 +74,4 @@ The `-c` flag removes compiled artifacts.
 | `python3` | Stub payload generation (`gen_stub_payload.py`) |
 | `make` | Build system |
 | `go 1.26.5+` | Go plugin compilation |
+| `zig` | CRunner guest program compilation (riscv64-linux-musl) |
