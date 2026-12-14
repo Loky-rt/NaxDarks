@@ -170,7 +170,7 @@ function RegisterCommands(listenerType)
 
     // ---- bof_rv (RISC-V VM BOF execution) ----
     let cmd_bof_rv = ax.create_command("bof_rv", "Execute a RISC-V BOF via VM (Async)", "bof_rv {file} {args}");
-    cmd_bof_rv.addArgFile("file", true, "Static RV32 musl ELF (compiled with rvguest shim)");
+    cmd_bof_rv.addArgFile("file", true, "Static RV64 musl ELF (compiled with rvguest shim)");
     cmd_bof_rv.addArgString("args", false, "Packed args: comma-separated type:value (str:hello,int:42,short:1)");
 
     // ---- bof_async (background BOF) ----

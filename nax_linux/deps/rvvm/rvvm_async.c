@@ -2,7 +2,7 @@
  * rvvm_async.c -- Single-slot async execution for RISC-V VM BOFs.
  *
  * The interpreter (rvvm_nax.c) uses static global state, so only one
- * RV32 BOF can run at a time.  This module wraps it in a pthread with
+ * RV64 BOF can run at a time.  This module wraps it in a pthread with
  * the same drain/callback pattern as bof_async so the transport
  * heartbeat loop can collect results without blocking.
  */

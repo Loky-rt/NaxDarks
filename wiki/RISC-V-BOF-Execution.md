@@ -23,13 +23,13 @@ NaxDarks supports dual-mode BOF execution: **native** (ELF BOF SDK) and **RISC-V
 │  ┌─────────────────────────────────────────────────────────────────┐│
 │  │  deps/rvvm/                                                     ││
 │  │                                                                 ││
-│  │  rvvm_nax.c   ← RV32IMA interpreter + Linux syscall gate       ││
+│  │  rvvm_nax.c   ← RV64IMA interpreter + Linux syscall gate       ││
 │  │  rvvm_nax.h   ← public API: nax_rvvm_execute()                 ││
-│  │  mini-rv32ima.h ← upstream interpreter core (cnlohr)            ││
+│  │  mini-rv64ima.h ← upstream interpreter core (cnlohr)            ││
 │  │                                                                 ││
 │  │  Flow:                                                          ││
 │  │    1. mmap(64 MiB, PROT_READ|PROT_WRITE) — never PROT_EXEC     ││
-│  │    2. Load ELF32 segments into guest RAM                        ││
+│  │    2. Load ELF64 segments into guest RAM                        ││
 │  │    3. Build Linux initial stack (auxv, env, argv)               ││
 │  │    4. Run interpreter: musl _start → go(args, len)              ││
 │  │    5. ecall → rv_guest_syscall() → host syscall                 ││
@@ -40,7 +40,7 @@ NaxDarks supports dual-mode BOF execution: **native** (ELF BOF SDK) and **RISC-V
 │  deps/rvvm/                                                        │
 │  ├── rvvm_nax.c         ← interpreter + syscall gate (~1240 lines) │
 │  ├── rvvm_nax.h         ← API header                               │
-│  └── mini-rv32ima.h     ← core (included, not linked)              │
+│  └── mini-rv64ima.h     ← core (included, not linked)              │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -48,7 +48,7 @@ NaxDarks supports dual-mode BOF execution: **native** (ELF BOF SDK) and **RISC-V
 
 ## Why RISC-V
 
-- **Architecture-independent**: the same `.rv32` binary runs on x86_64, ARM64 and RISC-V64 agents without recompilation.
+- **Architecture-independent**: the same `.rv64` binary runs on x86_64, ARM64 and RISC-V64 agents without recompilation.
 - **EDR evasion**: guest memory is `PROT_READ|PROT_WRITE`, never executable. The interpreter is a data-processing loop — no JIT, no mprotect to `RX`.
 - **Isolation**: a crash in the BOF cannot take down the agent; the 64 MiB arena is unmapped and the agent continues.
 
@@ -106,7 +106,7 @@ The command is registered in `ax_config.axs`:
 let cmd_bof_rv = ax.create_command("bof_rv",
     "Execute a RISC-V BOF via VM (EDR evasion — no executable memory)",
     "bof_rv {file} {args}");
-cmd_bof_rv.addArgFile("file", true, "Static RV32 musl ELF (compiled with rvguest shim)");
+cmd_bof_rv.addArgFile("file", true, "Static RV64 musl ELF (compiled with rvguest shim)");
 cmd_bof_rv.addArgString("args", false,
     "Packed args: comma-separated type:value (str:hello,int:42,short:1)");
 ```
@@ -125,9 +125,9 @@ Identical to `CMD_BOF` (0x50):
 └──────────────────┴───────────────────┴──────────────────┴───────────────────┘
 ```
 
-The difference is in the payload: `bof_data` is a **static ELF32 executable** (linked with musl) instead of a relocatable `.o`.
+The difference is in the payload: `bof_data` is a **static ELF64 executable** (linked with musl) instead of a relocatable `.o`.
 
-The Go plugin (`pl_commands.go`) validates ELF magic and `ELFCLASS32` before sending.
+The Go plugin (`pl_commands.go`) validates ELF magic and `ELFCLASS64` before sending.
 
 ---
 
@@ -152,7 +152,7 @@ int nax_rvvm_async_start(uint32_t task_id,
                          const uint8_t *args_data, uint32_t args_size);
 ```
 
-`nax_rvvm_async_start()` deep-copies the ELF and args, spawns a detached pthread that runs the VM interpreter, and returns immediately. The command returns `NAX_STATUS_ASYNC`. If the single slot is already occupied, it returns an error: `bof_rv: VM slot busy (max 1 concurrent RV32 BOF)`.
+`nax_rvvm_async_start()` deep-copies the ELF and args, spawns a detached pthread that runs the VM interpreter, and returns immediately. The command returns `NAX_STATUS_ASYNC`. If the single slot is already occupied, it returns an error: `bof_rv: VM slot busy (max 1 concurrent RV64 BOF)`.
 
 Results are harvested by each transport's heartbeat loop via `nax_rvvm_async_drain()`, which invokes the transport's existing async callback to send the output back to the C2.
 
@@ -179,7 +179,7 @@ Current (async):
     int rc = nax_rvvm_async_start(t->task_id, bof_data, bof_size,
                                   bof_args, bof_args_len);
     if (rc < 0) {
-        *out = (uint8_t *)strdup("bof_rv: VM slot busy (max 1 concurrent RV32 BOF)");
+        *out = (uint8_t *)strdup("bof_rv: VM slot busy (max 1 concurrent RV64 BOF)");
         *out_len = (uint32_t)strlen((char *)*out);
         return NAX_STATUS_ERR;
     }
@@ -212,7 +212,7 @@ Sync alternative (original code before async was added):
 
 The sync path blocks the heartbeat loop until the BOF finishes and returns the output directly. The async path returns `NAX_STATUS_ASYNC` immediately and delivers the result on a later heartbeat cycle via `nax_rvvm_async_drain()`.
 
-**Transport files (`gitlab.c`, `graph.c`, `https.c`, `tcp.c`, `tcp_bind.c`) do not need changes.** The `nax_rvvm_async_drain()` calls in each transport's heartbeat loop are safe to leave in place — when no async RV32 BOF has been launched (slot state is `FREE`), the drain checks the mutex, finds nothing to harvest, and returns immediately with zero overhead.
+**Transport files (`gitlab.c`, `graph.c`, `https.c`, `tcp.c`, `tcp_bind.c`) do not need changes.** The `nax_rvvm_async_drain()` calls in each transport's heartbeat loop are safe to leave in place — when no async RV64 BOF has been launched (slot state is `FREE`), the drain checks the mutex, finds nothing to harvest, and returns immediately with zero overhead.
 
 `rvvm_async.c` can also remain in the Makefile — it adds no overhead if unused.
 
@@ -236,7 +236,7 @@ No separate library — the interpreter and async wrapper are part of the agent 
 
 ## Async Execution
 
-The RVVM interpreter uses static global state (`rv_ram`, `rv_out`, `rv_stopped`, etc.), so only **one RV32 BOF can run at a time**. A dedicated single-slot async module (`rvvm_async.h` / `rvvm_async.c`) wraps the interpreter in a detached pthread.
+The RVVM interpreter uses static global state (`rv_ram`, `rv_out`, `rv_stopped`, etc.), so only **one RV64 BOF can run at a time**. A dedicated single-slot async module (`rvvm_async.h` / `rvvm_async.c`) wraps the interpreter in a detached pthread.
 
 ### Concurrency Model
 
@@ -248,7 +248,7 @@ The RVVM interpreter uses static global state (`rv_ram`, `rv_out`, `rv_stopped`,
 │  │  bof_async   │   │  rvvm_async    │   │
 │  │  (8 slots)   │   │  (1 slot)      │   │
 │  │              │   │                │   │
-│  │  Native BOFs │   │  RV32 BOF      │   │
+│  │  Native BOFs │   │  RV64 BOF      │   │
 │  │  x64/arm64   │   │  (VM thread)   │   │
 │  └──────┬───────┘   └───────┬────────┘   │
 │         │                   │            │
@@ -261,8 +261,8 @@ The RVVM interpreter uses static global state (`rv_ram`, `rv_out`, `rv_stopped`,
 └─────────────────────────────────────────┘
 ```
 
-- Up to **8 native BOFs** + **1 RV32 BOF** can run in parallel
-- A second RV32 BOF returns: `bof_rv: VM slot busy (max 1 concurrent RV32 BOF)`
+- Up to **8 native BOFs** + **1 RV64 BOF** can run in parallel
+- A second RV64 BOF returns: `bof_rv: VM slot busy (max 1 concurrent RV64 BOF)`
 - Results are drained via callbacks in the transport heartbeat loop, same path as native async results
 
 ### Sync API (`rvvm_nax.h`)
@@ -280,7 +280,7 @@ Currently unused by `cmd_bof_rv` but available for direct invocation (see [Switc
 ### Async API (`rvvm_async.h`)
 
 ```c
-// Launch RV32 BOF in background thread (deep-copies ELF + args)
+// Launch RV64 BOF in background thread (deep-copies ELF + args)
 // Returns 0 on success, -1 if slot busy
 int nax_rvvm_async_start(uint32_t task_id,
                          const uint8_t *elf_data, uint32_t elf_size,
@@ -347,6 +347,26 @@ When a BOF calls `openat()`, the gate opens the file on the host, allocates a sl
 
 Guest FDs for stdout (1) and stderr (2) are captured into the output buffer — not written to the agent's actual stdout.
 
+### AT_FDCWD Sign Extension Fix
+
+After the RV32→RV64 migration, `openat()` and other `*at()` syscalls broke when the guest passed `AT_FDCWD` (`-100`). The root cause: Clang/LLVM codegen for RV64 sometimes sign-extends `AT_FDCWD` only to 32 bits, producing `0x00000000FFFFFF9C` in the register instead of the expected `0xFFFFFFFFFFFFFF9C`. A naive `== AT_FDCWD` comparison fails because the host sees `-100` as `0xFFFFFFFFFFFFFF9C`.
+
+The fix is `rv_guest_dirfd()`, which normalizes the raw guest register before passing it to host syscalls:
+
+```c
+static int rv_guest_dirfd(uint64_t raw) {
+    /* Compare as int32_t: works whether the interpreter sign-extends
+       AT_FDCWD to full 64-bit (0xffffffffffffff9c) or only to 32-bit
+       (0x00000000ffffff9c).  No valid guest FD overlaps (base=1024). */
+    if ((int32_t)(uint32_t)raw == -100) return -100; /* AT_FDCWD */
+    return rv_guest_fd_host_of((int)raw);
+}
+```
+
+The cast chain `(int32_t)(uint32_t)raw` truncates the value to 32 bits and sign-extends, catching both representations. No collision risk exists: guest FDs start at `RV_GUEST_FD_BASE` (1024), far below `0xFFFFFF9C` (4,294,967,196). The function also translates guest FDs to host FDs via `rv_guest_fd_host_of()` in a single step.
+
+All `*at()` syscalls in the gate (`openat`, `fstatat`, `fchmodat`, `fchownat`, `faccessat`, `mkdirat`, `unlinkat`, `symlinkat`, `linkat`, `renameat2`, `readlinkat`, `utimensat`) route their dirfd argument through `rv_guest_dirfd()`.
+
 ---
 
 ## Output Capture
@@ -383,14 +403,14 @@ The gate (`rv_guest_syscall()`) intercepts RISC-V `ecall` instructions and trans
 
 ### Struct Translation
 
-Several kernel structures differ between 64-bit hosts and RV32 guests. The gate translates them transparently:
+With RV64, most kernel structures match the host's native 64-bit layout (`long` = 8 bytes on both sides), so the gate passes them through without translation. The few remaining cases:
 
 | Structure | Host size | Guest size | Notes |
 |-----------|-----------|------------|-------|
-| `struct statfs` | 120 B (x86_64) | 84 B (musl RV32) | musl uses `SYS_statfs64=43` with 3 args: `(path, sizeof, buf)`. Guest layout has u64 for block/file count fields. |
-| `struct sysinfo` | 112 B | 64 B | `long` = 4 bytes; multiply counts by `mem_unit`. |
+| `struct statfs` | 120 B (x86_64) | 120 B (musl RV64) | Native 64-bit layout — no translation needed. |
+| `struct sysinfo` | 112 B | 112 B | `long` = 8 bytes on both sides — direct pass-through. |
 | `struct stat` | — | — | Gate uses `statx(291)` internally. |
-| `struct timespec` | 16 B | 16 B | musl RV32 uses time64: `{i64 tv_sec, i32 tv_nsec, i32 pad}`. |
+| `struct timespec` | 16 B | 16 B | Native `{i64 tv_sec, i64 tv_nsec}` — matches host layout. |
 
 ---
 
@@ -402,27 +422,46 @@ Several kernel structures differ between 64-bit hosts and RV32 guests. The gate 
 | ELF image | 4 MiB max | `RV_EXEC_IMAGE_END - 0x80080000` |
 | mmap arena | 51 MiB | `RV_MAP_SIZE` |
 | Output buffer | 4 MiB | `RV_OUT_CAP` |
-| Instruction budget | ~137 billion (`0x2000000000`, `uint64_t`) | `RV_MAX_INSNS` |
+| Instruction budget | ~281 trillion (`0x1000000000000`, `uint64_t`) | `RV_MAX_INSNS` |
 | Open FDs | 64 | `RV_GUEST_FD_SLOTS` |
 | Threads | 1 (single-thread) | — |
 | BOF args | ~2 MiB | `RV_BOF_ARGS_MAX` |
 
 ---
 
+## Toolchain Requirements
+
+BOFs must be compiled with:
+
+```
+-march=rv64ima -mabi=lp64
+```
+
+| Flag | Requirement | Reason |
+|------|------------|--------|
+| `-march=rv64ima` | Integer + Multiply + Atomic only | No F/D extensions — the interpreter has no FPU hardware |
+| `-mabi=lp64` | Soft-float ABI (`lp64`, not `lp64d`) | Ensures float/double args pass in integer registers via musl soft-float |
+
+**Recommended toolchain**: `zig cc` — it supports arbitrary `-march`/`-mabi` combinations and links against musl out of the box.
+
+**Incompatible toolchains**: prebuilt musl.cc cross-compilers (e.g. `riscv64-linux-musl-cross`) ship with `-mabi=lp64d` (double-float ABI) and RVC (compressed instructions) enabled by default. Both are incompatible: `lp64d` ABI passes floats in F/D registers that the RV64IMA interpreter does not implement, and RVC (16-bit compressed instructions) generates opcodes the interpreter does not decode.
+
+---
+
 ## BOF Compatibility Rules
 
-A BOF that follows these rules compiles and runs correctly in both native and RV32 mode without `#ifdef`.
+A BOF that follows these rules compiles and runs correctly in both native and RV64 mode without `#ifdef`.
 
 ### 1. No process creation
 
-The VM is single-threaded with no fork/clone support. BOFs that call `fork()`, `exec*()`, `system()`, `popen()`, or `waitpid()` are **incompatible** with RV32 and must use native mode only.
+The VM is single-threaded with no fork/clone support. BOFs that call `fork()`, `exec*()`, `system()`, `popen()`, or `waitpid()` are **incompatible** with RV64 and must use native mode only.
 
 ### 2. Use `unsigned long long` for large values
 
-`unsigned long` is **4 bytes** on RV32 vs **8 bytes** on x86_64. Any value that can exceed 4 GiB (disk sizes, memory, file offsets) must use `unsigned long long` or `uint64_t`:
+`unsigned long` is **8 bytes** on RV64 (same as x86_64), so this is no longer a portability issue. However, for BOFs that must also compile for RV32 (legacy), use `unsigned long long` or `uint64_t` for values that can exceed 4 GiB:
 
 ```c
-/* WRONG — overflows on RV32 for disks > 4 GB */
+/* WRONG on RV32 — overflows for disks > 4 GB (safe on RV64) */
 unsigned long total = blocks * frsize;
 
 /* CORRECT — works on both */
@@ -431,7 +470,7 @@ unsigned long long total = (unsigned long long)blocks * frsize;
 
 ### 3. Avoid floating point when possible
 
-RV32IMA has **no FPU** (no F/D extensions). `float`/`double` operations work via musl soft-float emulation but add significant overhead. Prefer integer arithmetic:
+RV64IMA has **no FPU** (no F/D extensions). `float`/`double` operations work via musl soft-float emulation but add significant overhead. Prefer integer arithmetic:
 
 ```c
 /* AVOID — pulls in soft-float */
@@ -446,7 +485,7 @@ snprintf(buf, cap, "%llu.%lluG", tenths / 10, tenths % 10);
 
 | Type | Correct | Incorrect |
 |------|---------|-----------|
-| `unsigned long long` | `%llu` | `%lu` (truncates on RV32) |
+| `unsigned long long` | `%llu` | `%lu` (truncates on RV32; safe on RV64 but not portable) |
 | `long long` | `%lld` | `%ld` |
 | `uint64_t` | `%llu` or `PRIu64` | `%lu` |
 | `size_t` | `%zu` | `%lu` |
@@ -473,7 +512,7 @@ Total output (stdout + stderr) must stay under 4 MiB. The interpreter stops when
 | `nax_linux/deps/rvvm/rvvm_nax.h` | Public API: `nax_rvvm_execute()` |
 | `nax_linux/deps/rvvm/rvvm_async.c` | Single-slot async wrapper |
 | `nax_linux/deps/rvvm/rvvm_async.h` | Async API: `nax_rvvm_async_start()` / `drain()` |
-| `nax_linux/deps/rvvm/mini-rv32ima.h` | Interpreter core (cnlohr) |
+| `nax_linux/deps/rvvm/mini-rv64ima.h` | Interpreter core (cnlohr) |
 | `nax_linux/src/Commands/commands.c` | `cmd_bof_rv()` dispatch |
 | `nax_linux/include/nax_linux.h` | `NAX_CMD_BOF_RV = 0x54` |
 | `agent_naxdarks_linux/pl_commands.go` | Go plugin: ELF validation + wire packing |
@@ -484,4 +523,4 @@ Total output (stdout + stderr) must stay under 4 MiB. The interpreter stops when
 
 ## Acknowledgments
 
-The RISC-V VM implementation is based on the RVVM module from [emp3r0r](https://github.com/jm33-m0/emp3r0r) by [jm33-m0](https://github.com/jm33-m0), licensed under MIT. The interpreter core (`mini-rv32ima.h`) is by [cnlohr](https://github.com/cnlohr/mini-rv32ima).
+The RISC-V VM implementation is based on the RVVM module from [emp3r0r](https://github.com/jm33-m0/emp3r0r) by [jm33-m0](https://github.com/jm33-m0), licensed under MIT. The interpreter core (`mini-rv64ima.h`, derived from `mini-rv32ima.h`) is by [cnlohr](https://github.com/cnlohr/mini-rv32ima).

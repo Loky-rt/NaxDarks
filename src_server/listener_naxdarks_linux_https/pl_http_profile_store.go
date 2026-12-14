@@ -197,13 +197,18 @@ func parseOutputConfigFromStore(raw map[string]any) OutputConfig {
 }
 
 // rebuildBeaconIDHeaders builds the deduped list of all known beacon ID headers
-// (default + current overrides + previous overrides).
+// (default + pre-profile + current overrides + previous overrides).
 func (s *httpServer) rebuildBeaconIDHeaders() {
-	// Always include both: the listener's default header AND X-Beacon-Id
-	// as the pre-profile bootstrap fallback for new agent registration.
-	seen := map[string]bool{s.hbHeader: true, "X-Beacon-Id": true}
+	// Always include: the listener's default header, the pre-profile header
+	// (so new agents can always REGISTER), and X-Beacon-Id as bootstrap fallback.
+	seen := map[string]bool{s.hbHeader: true}
 	headers := []string{s.hbHeader}
-	if s.hbHeader != "X-Beacon-Id" {
+	if s.preBeaconHdr != "" && !seen[s.preBeaconHdr] {
+		seen[s.preBeaconHdr] = true
+		headers = append(headers, s.preBeaconHdr)
+	}
+	if !seen["X-Beacon-Id"] {
+		seen["X-Beacon-Id"] = true
 		headers = append(headers, "X-Beacon-Id")
 	}
 	addFrom := func(_, v any) bool {

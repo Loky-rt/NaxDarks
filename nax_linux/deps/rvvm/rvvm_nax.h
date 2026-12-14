@@ -1,7 +1,7 @@
 /*
- * rvvm_nax.h -- RV32IMA interpreter for NaxDarks BOF execution.
+ * rvvm_nax.h -- RV64IMA interpreter for NaxDarks BOF execution.
  *
- * Runs a static RV32 musl executable inside a 64 MiB PROT_READ|PROT_WRITE
+ * Runs a static RV64 musl executable inside a 64 MiB PROT_READ|PROT_WRITE
  * arena.  Guest ecall instructions enter a Linux syscall gate; guest RAM
  * is never mapped executable.  EDR sees data operations, not code execution.
  *
@@ -14,7 +14,7 @@
 #include <stdint.h>
 
 /*
- * Execute a pre-compiled RISC-V BOF (static ELF32 linked with musl + guest shim).
+ * Execute a pre-compiled RISC-V BOF (static ELF64 linked with musl + guest shim).
  *
  *   elf_data / elf_size  -- the complete ELF image
  *   args     / args_size -- packed BOF arguments (Cobalt Strike format)

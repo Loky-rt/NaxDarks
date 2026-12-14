@@ -1174,7 +1174,7 @@ bad:
 
 /* ===== BOF execution (RISC-V VM) ===== */
 /* Same wire format as cmd_bof: [bof_size(4LE)][bof_bytes][args_size(4LE)][args]
- * but bof_bytes is a static RV32 musl ELF instead of a relocatable .o */
+ * but bof_bytes is a static RV64 musl ELF instead of a relocatable .o */
 static uint8_t cmd_bof_rv(NaxAgent *a, NaxTask *t, uint8_t **out, uint32_t *out_len)
 {
     (void)a;
@@ -1212,7 +1212,7 @@ static uint8_t cmd_bof_rv(NaxAgent *a, NaxTask *t, uint8_t **out, uint32_t *out_
     int rc = nax_rvvm_async_start(t->task_id, bof_data, bof_size,
                                   bof_args, bof_args_len);
     if (rc < 0) {
-        *out = (uint8_t *)strdup("bof_rv: VM slot busy (max 1 concurrent RV32 BOF)");
+        *out = (uint8_t *)strdup("bof_rv: VM slot busy (max 1 concurrent RV64 BOF)");
         *out_len = (uint32_t)strlen((char *)*out);
         return NAX_STATUS_ERR;
     }
@@ -1316,15 +1316,15 @@ static uint8_t cmd_bof_jobs(NaxAgent *a, NaxTask *t, uint8_t **out, uint32_t *ou
 
     int rv_busy = nax_rvvm_async_busy();
 
-    /* If RV32 is running, strip the "no active jobs" line from ELF-BOF list */
+    /* If RV64 is running, strip the "no active jobs" line from ELF-BOF list */
     if (rv_busy && strstr(buf, "(no active jobs)")) {
         n = 0;
         buf[0] = '\0';
     }
 
-    /* Append RV32 slot only when occupied — aligned with ELF-BOF list */
+    /* Append RV64 slot only when occupied — aligned with ELF-BOF list */
     if (rv_busy)
-        n += snprintf(buf + n, sizeof(buf) - n, "  Job #8  rv32     running\n");
+        n += snprintf(buf + n, sizeof(buf) - n, "  Job #8  rv64     running\n");
 
     *out = (uint8_t *)strdup(buf);
     *out_len = (uint32_t)n;
@@ -1344,7 +1344,7 @@ static uint8_t cmd_bof_kill(NaxAgent *a, NaxTask *t, uint8_t **out, uint32_t *ou
     int kill_ok = 0;
 
     if (idx == 8) {
-        /* RV32 interpreter slot */
+        /* RV64 interpreter slot */
         kill_ok = (nax_rvvm_async_kill() == 0);
     } else {
         /* ELF-BOF async slots 0-7 */
@@ -1359,7 +1359,7 @@ static uint8_t cmd_bof_kill(NaxAgent *a, NaxTask *t, uint8_t **out, uint32_t *ou
             killed_task_id      = g_job_task_ids[idx];
             g_job_task_ids[idx] = 0;
         }
-        const char *kind = (idx == 8) ? "RV32" : "Async";
+        const char *kind = (idx == 8) ? "RV64" : "Async";
         char msg[64]; snprintf(msg, sizeof(msg), "%s job #%d killed", kind, idx);
         uint32_t msglen = (uint32_t)strlen(msg);
         /* Response layout: [task_id(4 LE)][text message] */
