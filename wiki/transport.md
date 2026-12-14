@@ -1,6 +1,6 @@
 # Transport
 
-NaxDarks supports three transport modes, selected at compile time. Each mode produces a different binary with its own communication logic.
+NaxDarks supports five transport modes, selected at compile time. Each mode produces a different binary with its own communication logic.
 
 ---
 
@@ -349,6 +349,54 @@ Graph parameters are written to `include/nax_config.h` by the builder (not passe
 | `src_server/listener_naxdarks_linux_graph/pl_main.go` | Listener lifecycle, `InternalHandler` for pivot registration |
 | `src_server/listener_naxdarks_linux_graph/pl_transport.go` | Blob polling, checkin processing, result routing |
 | `src_server/listener_naxdarks_linux_graph/pl_crypto.go` | AES-128-CBC encrypt/decrypt, SAS generation |
+
+### Azure Setup (CLI)
+
+Step-by-step setup using Azure CLI. All commands use generic names — substitute your own.
+
+#### 1. Create the infrastructure
+
+```bash
+# Create a resource group (pick a region where your targets operate)
+az group create --name rg-sync --location eastus2
+
+# Create the storage account
+# OPSEC: use a generic name that blends with enterprise naming conventions
+az storage account create \
+  --name stsyncdataprod01 \
+  --resource-group rg-sync \
+  --location eastus2 \
+  --sku Standard_LRS \
+  --kind StorageV2 \
+  --min-tls-version TLS1_2 \
+  --allow-blob-public-access false
+```
+
+> **OPSEC:** Storage account names are globally unique DNS labels (`<name>.blob.core.windows.net`). Choose names that look like legitimate enterprise resources — `stsyncdataprod01` beats `c2storage`. Avoid anyth>
+
+#### 2. Retrieve the access key
+
+```bash
+az storage account keys list \
+  --account-name stsyncdataprod01 \
+  --resource-group rg-sync \
+  --query '[0].value' -o tsv
+```
+
+Paste this key into the listener's **Access Key** field. The listener will auto-generate SAS tokens from it.
+
+#### 3. Create the container (optional)
+
+The listener auto-creates the container on startup if it doesn't exist. To pre-create it:
+
+```bash
+az storage container create \
+  --name sync-data \
+  --account-name stsyncdataprod01 \
+  --auth-mode key
+```
+
+> **OPSEC:** Container names appear in Azure activity logs. Use bland names like `sync-data`, `telemetry`, `backup-staging` — not `beacon-drops`.
 
 ---
 
