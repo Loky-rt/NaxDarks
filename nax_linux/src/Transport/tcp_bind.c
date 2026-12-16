@@ -349,15 +349,21 @@ static void ping_pivot_child(NaxAgent *a, NaxPivot *p)
     if (nax_build_no_tasks(frame, &frame_len) < 0) return;
 
     if (p->ssl) {
-        /* Child connected with TLS — use tls_send_encrypted directly */
-        tls_send_encrypted(a, (SSL *)p->ssl, frame, frame_len);
+        /* Child connected with TLS — encrypt with child's key and send */
+        uint32_t tlsenc_cap = frame_len + NAX_AES_IV + NAX_AES_BLOCK;
+        uint8_t *tlsenc = malloc(tlsenc_cap);
+        if (!tlsenc) return;
+        uint32_t tlsenc_len = tlsenc_cap;
+        if (nax_encrypt(p->aes_key, frame, frame_len, tlsenc, &tlsenc_len) == 0)
+            tls_lp_send((SSL *)p->ssl, tlsenc, tlsenc_len);
+        free(tlsenc);
     } else {
         /* Child connected plain TCP — encrypt manually and send */
         uint32_t enc_cap = frame_len + NAX_AES_IV + NAX_AES_BLOCK;
         uint8_t *enc = malloc(enc_cap);
         if (!enc) return;
         uint32_t enc_len = enc_cap;
-        if (nax_encrypt(a->cfg.aes_key, frame, frame_len, enc, &enc_len) == 0) {
+        if (nax_encrypt(p->aes_key, frame, frame_len, enc, &enc_len) == 0) {
             uint8_t hdr[4] = {
                 (uint8_t)(enc_len),       (uint8_t)(enc_len >> 8),
                 (uint8_t)(enc_len >> 16), (uint8_t)(enc_len >> 24)

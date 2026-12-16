@@ -775,13 +775,18 @@ static void pivot_remove(NaxAgent *a, uint32_t pivot_id)
     }
 }
 
-static void pivot_add(NaxAgent *a, int sock, void *ssl, uint32_t pivot_id)
+static void pivot_add(NaxAgent *a, int sock, void *ssl, uint32_t pivot_id,
+                      const uint8_t *child_key)
 {
     NaxPivot *p = (NaxPivot *)malloc(sizeof(NaxPivot));
     if (!p) { if (ssl) { SSL_shutdown((SSL*)ssl); SSL_free((SSL*)ssl); } close(sock); return; }
     p->sock     = sock;
     p->ssl      = ssl;
     p->pivot_id = pivot_id;
+    if (child_key)
+        memcpy(p->aes_key, child_key, 16);
+    else
+        memcpy(p->aes_key, a->cfg.aes_key, 16); /* fallback: same key */
     p->next     = a->pivot_head;
     a->pivot_head = p;
 }
@@ -1068,9 +1073,12 @@ static uint8_t cmd_link(NaxAgent *a, NaxTask *t,
     result[3] = (uint8_t)(wm >> 16);
     result[4] = (uint8_t)(wm >> 24);
     memcpy(result + 5, beat + 4, beat_len - 4); /* aes_key + sessionId + encrypted_register */
+    /* Save child's AES key before freeing beat — beat+4 is the 16-byte key */
+    uint8_t child_aes[16];
+    memcpy(child_aes, beat + 4, 16);
     free(beat);
 
-    pivot_add(a, csock, (void *)child_ssl, t->task_id);  /* task_id == pivot_id assigned by server */
+    pivot_add(a, csock, (void *)child_ssl, t->task_id, child_aes);
     *out     = result;
     *out_len = result_len;
     return NAX_STATUS_OK;

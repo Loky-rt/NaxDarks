@@ -473,7 +473,7 @@ static void ping_pivot(NaxAgent *a, NaxPivot *p)
     uint8_t *enc = (uint8_t *)malloc(enc_cap);
     if (!enc) return;
     uint32_t enc_len = enc_cap;
-    if (nax_encrypt(a->cfg.aes_key, frame, frame_len, enc, &enc_len) == 0) {
+    if (nax_encrypt(p->aes_key, frame, frame_len, enc, &enc_len) == 0) {
         uint8_t hdr[4] = {
             (uint8_t)(enc_len),        (uint8_t)(enc_len >> 8),
             (uint8_t)(enc_len >> 16),  (uint8_t)(enc_len >> 24)

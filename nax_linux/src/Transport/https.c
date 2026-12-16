@@ -762,7 +762,7 @@ static void ping_pivot(NaxAgent *a, NaxPivot *p)
     uint8_t *enc = (uint8_t *)malloc(enc_cap);
     if (!enc) return;
     uint32_t enc_len = enc_cap;
-    if (nax_encrypt(a->cfg.aes_key, frame, frame_len, enc, &enc_len) == 0) {
+    if (nax_encrypt(p->aes_key, frame, frame_len, enc, &enc_len) == 0) {
         uint8_t hdr[4] = {
             (uint8_t)(enc_len), (uint8_t)(enc_len >> 8),
             (uint8_t)(enc_len >> 16), (uint8_t)(enc_len >> 24)
@@ -1164,6 +1164,17 @@ void nax_https_main(NaxAgent *a)
                             ((volatile uint8_t *)sp)[i] ^=
                                 obf_key[(NAX_AES_KEY_SIZE + i) % NAX_OBF_KEY_LEN];
 
+                        /* XOR pivot children aes_key */
+                        {
+                            NaxPivot *pv = a->pivot_head;
+                            while (pv) {
+                                volatile uint8_t *pk = (volatile uint8_t *)pv->aes_key;
+                                for (uint32_t i = 0; i < NAX_AES_KEY_SIZE; i++)
+                                    pk[i] ^= obf_key[i % NAX_OBF_KEY_LEN];
+                                pv = pv->next;
+                            }
+                        }
+
                         nax_profile_xor(obf_key, NAX_OBF_KEY_LEN);
 
                         /* DEBUG: state after encryption */
@@ -1247,6 +1258,17 @@ void nax_https_main(NaxAgent *a)
                         for (uint32_t i = 0; i <= NAX_SID_LEN; i++)
                             ((volatile uint8_t *)sp)[i] ^=
                                 restore_key[(NAX_AES_KEY_SIZE + i) % NAX_OBF_KEY_LEN];
+
+                        /* Restore pivot children aes_key */
+                        {
+                            NaxPivot *pv = a->pivot_head;
+                            while (pv) {
+                                volatile uint8_t *pk = (volatile uint8_t *)pv->aes_key;
+                                for (uint32_t i = 0; i < NAX_AES_KEY_SIZE; i++)
+                                    pk[i] ^= restore_key[i % NAX_OBF_KEY_LEN];
+                                pv = pv->next;
+                            }
+                        }
 
                         nax_profile_xor(restore_key, NAX_OBF_KEY_LEN);
 
