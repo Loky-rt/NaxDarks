@@ -189,7 +189,7 @@ Operator                    Agent Plugin                    Listener            
    │                             │                             │                          │
    │                             │                             │    ① nax_profile_set_pending()
    │                             │                             │       (stores but does NOT apply)
-   │                             │                             │    ② profile_burst_until = now + 3s
+   │                             │                             │    ② profile_burst_until = now + 1s
    │                             │                             │       (skip sleep for fast transition)
    │                             │                             │
    │                             │                             │<──③ result: "Profile queued"
@@ -207,14 +207,14 @@ Operator                    Agent Plugin                    Listener            
    │                             │                             │<──⑥ next GET uses new profile
    │                             │                             │       server already has it from store ✓
    │                             │                             │
-   │                             │                             │    ⑦ burst expires (3s) → normal sleep
+   │                             │                             │    ⑦ burst expires (1s) → normal sleep
 ```
 
 ### Step-by-step breakdown
 
 1. **Operator** runs `profile_update new-profile.json`. The agent plugin parses the JSON, encodes to wire v2 format, stores the `ProfileConfig` in `pendingProfiles` map, and sends `CMD_PROFILE_UPDATE` to the agent.
 
-2. **Agent** receives the task. `cmd_profile_update()` calls `nax_profile_set_pending()` which deep-copies the profile data but does **not** call `nax_apply_profile()`. It also sets `profile_burst_until = now + 3s` to temporarily skip sleep.
+2. **Agent** receives the task. `cmd_profile_update()` calls `nax_profile_set_pending()` which deep-copies the profile data but does **not** call `nax_apply_profile()`. It also sets `profile_burst_until = now + 1s` to temporarily skip sleep.
 
 3. **Agent** sends the result `"Profile queued — applying on next heartbeat"` encoded with the **old** profile. The server decodes it successfully because it still uses the old profile.
 
@@ -224,21 +224,21 @@ Operator                    Agent Plugin                    Listener            
 
 6. **Agent** sends the next GET heartbeat using the **new** profile. The listener already has the new profile loaded from the store, so it decodes successfully.
 
-7. After 3 seconds, the burst window expires and the agent returns to its normal sleep interval.
+7. After 1 second, the burst window expires and the agent returns to its normal sleep interval.
 
 ### Handling long sleep intervals
 
 Without the burst mechanism, an agent with `sleep=20s` would wait 20 seconds before its next heartbeat after applying the new profile. The `pollProfileStore()` on the server (every 5s) would load the new profile, but the server would also still have the old profile in `agentPrevProfiles`. During the transition, the server tries decoding with the new profile first, then falls back to the previous one.
 
 The burst mechanism (`profile_burst_until`) ensures fast transition regardless of sleep interval:
-- The agent skips its configured sleep for 3 seconds after receiving `profile_update`
-- This guarantees at least one full heartbeat cycle with the new profile within 3 seconds
+- The agent skips its configured sleep for 1 second after receiving `profile_update`
+- This guarantees at least one full heartbeat cycle with the new profile within 1 second
 - After the burst window, the agent resumes its normal sleep/jitter schedule
 
 ### Key behaviors
 
 - The listener **always** keeps `X-Beacon-Id` in its accepted headers list (via `rebuildBeaconIDHeaders()`), so new pre-profile agents can register regardless of how many profile updates have been applied to other agents.
-- When a profile is updated, the **previous** profile is preserved in `agentPrevProfiles`. During the transition window, the server tries: agent-specific override → previous override → listener default.
+- When a profile is updated, the **previous** profile is preserved in `agentPrevProfiles`. During the transition window, the server tries the agent's current override profile (or the previous override if no current one exists) followed by the listener default — it does not try all three sequentially.
 - Profile overrides are persisted in `TsExtenderData("nax_profiles")`. The listener polls every 5 seconds for changes.
 - When an agent is removed from Adaptix, its profile override is automatically cleaned up on the next `reloadAllProfiles()` cycle.
 - The confirmation result is **always** sent with the old profile, and the new profile is saved to the store **only** after the server receives this confirmation. This eliminates the timing race that caused failures with high sleep values.
@@ -383,7 +383,7 @@ If a connection fails, the agent rotates to the next host immediately.
 
 1. **`rootHandler()`** — Extracts beacon ID from any known header (always includes `X-Beacon-Id` as fallback).
 2. **`beaconHandler()`** — Routes to create (new agent) or process (existing agent).
-3. **`tryDecodeWithProfile()`** — Tries to decode with: agent override → previous override → default profile.
+3. **`tryDecodeWithProfile()`** — Tries to decode with the agent's current override (or previous override if no current one) followed by the listener default.
 4. **`writeServerResponse()`** — Applies encoding pipeline (mask → format → prepend/append) to response data.
 
 ### Per-Agent Profile Store

@@ -2,7 +2,7 @@
 
 The OPSEC module provides anti-debug, anti-VM, and self-destruct capabilities. It is a **compile-time option** — when disabled, all OPSEC functions compile to no-ops with zero overhead.
 
-- Sleep Obfuscation: Always active, only on HTTPS transport
+- Sleep Obfuscation: Always active, on HTTPS, GitLab, and Graph transports
 - Pre-profile string obfuscation: Always active on all transports
 
 ---
@@ -81,7 +81,7 @@ TracerPid detects `gdb`, `strace`, `ltrace`, and any `PTRACE_ATTACH`. The timing
 |-------|--------|---------|
 | **CPUID hypervisor bit** | `CPUID` leaf 1, ECX bit 31 | Any hypervisor (x86_64 only) |
 | **DMI/SMBIOS strings** | Read `/sys/class/dmi/id/{product_name,sys_vendor,board_vendor,bios_vendor}` | VirtualBox, VMware, QEMU, KVM, Xen, Hyper-V, Parallels, Bochs, Amazon EC2 |
-| **MAC OUI prefix** | Read `/sys/class/net/*/address`, compare first 3 bytes | VirtualBox (`08:00:27`), VMware (`00:0c:29`, `00:50:56`), QEMU/KVM (`52:54:00`), Hyper-V (`00:15:5d`), Xen (`00:16:3e`), Parallels (`00:1c:42`) |
+| **MAC OUI prefix** | Read `/sys/class/net/*/address`, compare first 3 bytes | VirtualBox (`08:00:27`, `0a:00:27`), VMware (`00:0c:29`, `00:50:56`, `00:05:69`), QEMU/KVM (`52:54:00`), Hyper-V (`00:15:5d`), Xen (`00:16:3e`), Parallels (`00:1c:42`) |
 
 > **Note:** The CPUID check is x86_64 only. On ARM64 it always returns 0 (no detection).
 
@@ -89,7 +89,7 @@ TracerPid detects `gdb`, `strace`, `ltrace`, and any `PTRACE_ATTACH`. The timing
 
 ## Layer 2: Periodic Heartbeat
 
-`nax_opsec_heartbeat()` is called on **every heartbeat cycle** in all three transports (HTTPS, TCP connect-out, TCP bind). It performs a single lightweight check:
+`nax_opsec_heartbeat()` is called on **every heartbeat cycle** in all five transports (HTTPS, TCP connect-out, TCP bind, GitLab, Microsoft Graph). It performs a single lightweight check:
 
 ```c
 void nax_opsec_heartbeat(void) {
@@ -111,7 +111,7 @@ This catches debuggers attached **after** startup — an analyst who attaches `g
 
 ### Self-delete
 
-Reads `/proc/self/exe` to find the binary path on disk and calls `unlink()`. Skips if running from `memfd` (the path contains `memfd:` or `(deleted)`), since there's no file to delete.
+First, if the agent was launched via the Stub Packer, deletes the stub binary using the path stored in the `NAX_STUB_PATH` environment variable. Then reads `/proc/self/exe` to find the agent binary path on disk and calls `unlink()`. Skips the agent binary if running from `memfd` (the path contains `memfd:` or `(deleted)`), since there's no file to delete.
 
 ### Memory zeroing
 
@@ -121,36 +121,37 @@ Zeros all environment variable strings in memory (`environ[]`). This prevents fo
 
 ## Layer 4: Sleep Obfuscation
 
-The HTTPS transport automatically obfuscates sensitive data during sleep cycles to protect against memory forensics and runtime analysis.
+The HTTPS, GitLab, and Graph transports automatically obfuscate sensitive data during sleep cycles to protect against memory forensics and runtime analysis.
 
 ### What it protects
 
 | Data | Size | Location | Description |
 |------|------|----------|-------------|
 | `a->cfg.aes_key` | `16 bytes` | `Heap` | `AES-128 session encryption key` |
-| `a->session_id` | `16 bytes` | `Heap` | `Hex session identifier` |
-| `g_profile` | `~2KB` | `Global` | `Full malleable C2 profile structure` |
+| `a->session_id` / `session_uid` | `16 bytes` | `Heap` | `Session identifier (hex string in HTTPS, binary UID in GitLab/Graph)` |
+| `pivot->aes_key` | `16 bytes each` | `Heap` | `AES key for each pivot child connection` |
+| `g_profile` | `~2KB` | `Global` | `Full malleable C2 profile structure (HTTPS only)` |
 
 ### How it works
 
 1. Generate random key — 64 bytes from /dev/urandom per sleep cycle
-2. Store key in memfd — Kernel memory (memfd_create), invisible to /proc/<pid>/mem scanners
-3. XOR sensitive data — In-place XOR in heap memory: `a->cfg.aes_key`, `a->session_id` & `g_profile`
+2. XOR sensitive data — In-place XOR in heap memory: `a->cfg.aes_key`, `a->session_id`/`session_uid`, pivot children `aes_key` & `g_profile` (HTTPS only)
+3. Scramble key into global store — XOR the key with a one-time pad derived from stack entropy + time, store in a static global buffer
 4. Zero stack key — Overwrite the local key buffer before sleeping
 5. Sleep — Data remains obfuscated during the entire sleep period
-6. Restore — Retrieve key from memfd, XOR again to decrypt, zero restore buffer
+6. Restore — Recover key from scrambled store, XOR again to decrypt, wipe store and scramble value
 
 ### Key characteristics
 
 1. Per-cycle random key — Each sleep uses a different 64-byte XOR key
 2. No mprotect calls — All data stays in heap (no suspicious permission changes)
-3. memfd-backed storage — The XOR key never resides in userspace memory
+3. Zero syscalls for key storage — The XOR key is stored scrambled in a static global buffer (no memfd, no fd operations)
 4. Transparent restoration — Data is automatically restored after waking
 5. Volatile qualifiers — Prevents compiler optimizations from exposing data
 
 ### Limitations
 
-1. Only active in HTTPS transport mode (not TCP connect-out or TCP bind)
+1. Only active in HTTPS, GitLab, and Graph transport modes (not TCP connect-out or TCP bind)
 2. Only protects data during sleep — not during active communication
 
 ---
@@ -198,7 +199,7 @@ Before this change, running `strings <agent>` on any NaxDarks binary revealed th
 
 When a hostile environment is detected, the agent:
 
-1. **Deletes its binary** from disk via `unlink()`
+1. **Deletes its binary** from disk via `unlink()` (and the stub binary if launched via Stub Packer)
 2. **Zeros environment memory** to prevent forensic recovery
 3. **Exits with `_exit(0)`** — no atexit handlers, no stdio flush, no signal
 
@@ -210,11 +211,13 @@ The exit is indistinguishable from a normal process termination. No error messag
 
 | File | Call | When |
 |------|------|------|
-| `main.c:58` | `nax_opsec_check()` | Before C2 connection |
-| `https.c:919` | `nax_opsec_heartbeat()` | Every HTTPS heartbeat |
-| `tcp.c:568` | `nax_opsec_heartbeat()` | Every TCP heartbeat |
-| `tcp_bind.c:475` | `nax_opsec_heartbeat()` | Every TCP bind heartbeat |
-| `main.c:135` | `nax_opsec_cleanup()` | Agent exit |
+| `agent.c:66` | `nax_opsec_check()` | Before C2 connection |
+| `https.c:1037` | `nax_opsec_heartbeat()` | Every HTTPS heartbeat |
+| `tcp.c:692` | `nax_opsec_heartbeat()` | Every TCP heartbeat |
+| `tcp_bind.c:775` | `nax_opsec_heartbeat()` | Every TCP bind heartbeat |
+| `gitlab.c:861` | `nax_opsec_heartbeat()` | Every GitLab heartbeat |
+| `graph.c:803` | `nax_opsec_heartbeat()` | Every Graph heartbeat |
+| `agent.c:146` | `nax_opsec_cleanup()` | Agent exit |
 
 ---
 

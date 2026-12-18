@@ -1,6 +1,6 @@
 # Registering a New Command in the NAX Linux Agent
 
-This guide explains, step by step, how to add a new command to the agent, using the **cat** command as a reference example. The process involves four files that must be modified in order.
+This guide explains, step by step, how to add a new command to the agent, using the **cat** command as a reference example. The process involves five files (the last one optional) that must be modified in order.
 
 ---
 
@@ -203,7 +203,7 @@ const (
 func CreateCommand(agentData adaptix.AgentData, args map[string]any) (adaptix.TaskData, adaptix.ConsoleMessageData, error) {
     command, _    := args["command"].(string)
     subcommand, _ := args["subcommand"].(string)
-    _ = subcommand
+    // Note: subcommand is used by commands with sub-commands (socks, rportfwd, link)
 
     switch command {
 
@@ -335,11 +335,11 @@ fileB64, _ := args["file"].(string)
 At the end of `RegisterCommands()`, include the new command in the group:
 
 ```javascript
-let group = ax.create_commands_group("NAX-Linux", [
+let group = ax.create_commands_group("NaxDarks-Linux", [
     cmd_whoami, cmd_pwd, cmd_env,
     cmd_cd,
     cmd_ls, cmd_cat, cmd_mkdir, cmd_rmdir, cmd_rm,  // ← cmd_cat
-    cmd_download, cmd_upload,
+    cmd_download, cmd_download_cancel, cmd_upload,
     cmd_shell,
     cmd_ps, cmd_kill,
     cmd_ifconfig,
@@ -370,7 +370,7 @@ func formatResult(cmdId byte, rawText string) (displayText, clearText string) {
     // Comandos con salida multi-línea
     case CMD_LS, CMD_PS_LIST, CMD_SHELL, CMD_PS_RUN,
         CMD_CAT, CMD_ENV, CMD_WHOAMI, CMD_DOWNLOAD,
-        CMD_IFCONFIG, CMD_BOF_JOBS, CMD_BOF_ASYNC, CMD_BOF:
+        CMD_IFCONFIG, CMD_BOF_JOBS, CMD_BOF_ASYNC, CMD_BOF, CMD_BOF_RV:
         // CMD_CAT está aquí ↑
 
         lines := strings.Split(strings.TrimSpace(rawText), "\n")
@@ -406,7 +406,7 @@ pl_commands.go → CreateCommand()
         │
   pathCmd(0x18, "/etc/passwd") builds:
     data[0]   = 0x18               → cmd_id
-    data[1:5] = 0x0C000000         → args_len = 12 bytes
+    data[1:5] = 0x0F000000         → args_len = 15 bytes
     data[5:9] = 0x0B000000         → string len = 11
     data[9:]  = "/etc/passwd"      → string bytes
         │

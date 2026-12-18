@@ -21,12 +21,13 @@ Zig is required by the CRunner extender to compile guest programs (`riscv64-linu
 `axtool` is the official Adaptix extension manager. From the root of the Adaptix repository:
 
 ```bash
-./dist/axtool adaptix.spec ext install /path/to/NaxDarks [-f]
+./dist/axtool adaptix.spec ext install /path/to/NaxDarks [-f] [-d]
 ```
 
 | Flag | Description |
 |------|-------------|
 | `-f` | Force reinstall / overwrite existing extension |
+| `-d` | Install apt packages from `deps:` declared in the extension spec |
 
 **Example:**
 
@@ -71,7 +72,6 @@ The `-c` flag removes compiled artifacts.
 | `libssl-dev` | TLS for TCP and pivot transports |
 | `libcurl4-openssl-dev` | HTTP/2 HTTPS transport |
 | `zlib1g-dev` | Compression (zip command) |
-| `python3` | Stub payload generation (`gen_stub_payload.py`) |
 | `make` | Build system |
 | `go 1.26.5+` | Go plugin compilation |
 | `zig` | CRunner guest program compilation (riscv64-linux-musl) |

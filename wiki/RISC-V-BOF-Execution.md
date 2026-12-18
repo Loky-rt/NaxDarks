@@ -38,7 +38,7 @@ NaxDarks supports dual-mode BOF execution: **native** (ELF BOF SDK) and **RISC-V
 │  └─────────────────────────────────────────────────────────────────┘│
 │                                                                     │
 │  deps/rvvm/                                                        │
-│  ├── rvvm_nax.c         ← interpreter + syscall gate (~1240 lines) │
+│  ├── rvvm_nax.c         ← interpreter + syscall gate (~1370 lines) │
 │  ├── rvvm_nax.h         ← API header                               │
 │  └── mini-rv64ima.h     ← core (included, not linked)              │
 └─────────────────────────────────────────────────────────────────────┘
@@ -104,7 +104,7 @@ The command is registered in `ax_config.axs`:
 
 ```
 let cmd_bof_rv = ax.create_command("bof_rv",
-    "Execute a RISC-V BOF via VM (EDR evasion — no executable memory)",
+    "Execute a RISC-V BOF via VM (Async)",
     "bof_rv {file} {args}");
 cmd_bof_rv.addArgFile("file", true, "Static RV64 musl ELF (compiled with rvguest shim)");
 cmd_bof_rv.addArgString("args", false,
@@ -308,26 +308,26 @@ The native async BOF library (`libelf_bof_x64.a` / `libelf_bof_arm64.a`) is **pr
 ## Guest Memory Layout
 
 ```
-0x80000000 ┌─────────────────────┐ RV_RAM_BASE
+0x40000000 ┌─────────────────────┐ RV_RAM_BASE
            │   (reserved)        │
-0x80080000 ├─────────────────────┤
+0x40080000 ├─────────────────────┤
            │   ELF image         │ Code + data + BSS
            │   ...               │
            │   BRK heap →        │ Grows upward
            │                     │
-0x80480000 ├─────────────────────┤ RV_EXEC_IMAGE_END (max 4 MiB image)
+0x40480000 ├─────────────────────┤ RV_EXEC_IMAGE_END (max 4 MiB image)
            │                     │
-0x80700000 ├─────────────────────┤ RV_MAP_BASE
+0x40700000 ├─────────────────────┤ RV_MAP_BASE
            │   mmap arena        │ 51 MiB (RV_MAP_SIZE = 0x03300000)
            │   (grows →)         │ Page bitmap: rv_map_used[]
            │                     │
-0x83c00000 ├─────────────────────┤ RV_EXEC_STACK_TOP
+0x43c00000 ├─────────────────────┤ RV_EXEC_STACK_TOP
            │   Stack             │ Grows downward (←)
            │                     │
-0x83e00000 ├─────────────────────┤ RV_EXEC_ARGS_BASE
+0x43e00000 ├─────────────────────┤ RV_EXEC_ARGS_BASE
            │   BOF arguments     │ Wire-format packed args
            │                     │
-0x84000000 └─────────────────────┘ RV_RAM_END (64 MiB total)
+0x44000000 └─────────────────────┘ RV_RAM_END (64 MiB total)
 ```
 
 The entire arena is a single `mmap(PROT_READ|PROT_WRITE)` mapping. It is zeroed and unmapped after each execution.
@@ -387,16 +387,16 @@ The gate (`rv_guest_syscall()`) intercepts RISC-V `ecall` instructions and trans
 `exit(93)`, `exit_group(94)`, `getpid(172)`, `getppid(173)`, `getuid(174)`, `geteuid(175)`, `getgid(176)`, `getegid(177)`, `getgroups(158)`, `uname(160)`, `sched_getaffinity(123)`, `sysinfo(179)`
 
 **Files & directories:**
-`openat(56)`, `close(57)`, `read(63)`, `readv(65)`, `write(64)`, `writev(66)`, `lseek(62)`, `getdents64(61)`, `readlinkat(78)`, `fchmodat(53)`, `fchownat(54)`, `faccessat(48)`, `statx(291)`, `fstatat(79)`, `statfs(43)`, `mkdirat(34)`, `unlinkat(35)`, `symlinkat(36)`, `linkat(37)`, `renameat2(276)`, `utimensat(88)`, `utimensat_time64(412)`, `getcwd(17)`, `fcntl(25)`
+`openat(56)`, `close(57)`, `read(63)`, `readv(65)`, `write(64)`, `writev(66)`, `lseek(62)`, `getdents64(61)`, `readlinkat(78)`, `fchmodat(53)`, `fchownat(54)`, `faccessat(48)`, `statx(291)`, `fstatat(79)`, `statfs(43)`, `mkdirat(34)`, `unlinkat(35)`, `symlinkat(36)`, `linkat(37)`, `renameat2(276)`, `utimensat(88)`, `getcwd(17)`, `fcntl(25)`
 
 **Memory & runtime:**
-`brk(214)`, `mmap(222)`, `mmap2(192)`, `munmap(215)`, `mprotect(226)`, `set_tid_address(96)`, `set_robust_list(99)`, `rseq(293)`, `prlimit64(261)`, `getrandom(278)`, `clock_gettime64(403)`
+`brk(214)`, `mmap(222)`, `munmap(215)`, `mprotect(226)`, `set_tid_address(96)`, `set_robust_list(99)`, `rseq(293)`, `prlimit64(261)`, `getrandom(278)`, `clock_gettime(113)`
 
 **Network:**
 `socket(198)`, `bind(200)`, `connect(203)`, `sendto(206)`, `recvfrom(207)`, `setsockopt(208)`, `getsockopt(209)`, `recvmsg(212)`
 
 **Polling:**
-`ppoll(73)`, `ppoll_time64(414)`
+`ppoll(73)`
 
 **Unsupported (return `-ENOSYS`):**
 `clone`, `fork`, `execve`, `waitid`, `wait4`, `kill`, and any syscall not listed above.
@@ -419,7 +419,7 @@ With RV64, most kernel structures match the host's native 64-bit layout (`long` 
 | Resource | Limit | Constant |
 |----------|-------|----------|
 | Guest RAM | 64 MiB | `RV_RAM_SIZE` |
-| ELF image | 4 MiB max | `RV_EXEC_IMAGE_END - 0x80080000` |
+| ELF image | 4 MiB max | `RV_EXEC_IMAGE_END - 0x40080000` |
 | mmap arena | 51 MiB | `RV_MAP_SIZE` |
 | Output buffer | 4 MiB | `RV_OUT_CAP` |
 | Instruction budget | ~281 trillion (`0x1000000000000`, `uint64_t`) | `RV_MAX_INSNS` |

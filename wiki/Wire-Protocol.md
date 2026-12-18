@@ -149,6 +149,7 @@ Sent as a pre-profile POST with `X-Beacon-Id` header and raw AES body. No profil
 │ acp: 4B LE                                                 │
 │ oem_cp: 4B LE                                              │
 │ imgpath_len: 2B LE  │ imgpath: N bytes                     │
+│ jitter_pct: 1B                                             │
 └────────────────────────────────────────────────────────────┘
 ```
 
@@ -169,6 +170,7 @@ Sent as a pre-profile POST with `X-Beacon-Id` header and raw AES body. No profil
 | `parent_pid` | u32 | Parent process ID |
 | `acp/oem_cp` | u32 | Code pages (0 on Linux) |
 | `imgpath` | lpstr | Full binary path |
+| `jitter_pct` | byte | Jitter percentage (appended for backward compatibility) |
 
 String encoding: `lpstr` = `[length: 2B LE][string bytes]` (no null terminator).
 
@@ -338,9 +340,9 @@ The `args_data` uses Cobalt Strike's `bof_pack` format, parsed with `BeaconDataP
 ### Link arguments
 
 ```
-┌──────────────┬────────────┬───────────────┬──────────────────┐
-│ link_type: 1B│ port: 2B LE│ ip_len: 4B LE │ ip: N bytes      │
-└──────────────┴────────────┴───────────────┴──────────────────┘
+┌──────────────┬──────────────┬────────────┬───────────────┬──────────────────┐
+│ link_type: 1B│ use_tls: 1B  │ port: 2B LE│ ip_len: 4B LE │ ip: N bytes      │
+└──────────────┴──────────────┴────────────┴───────────────┴──────────────────┘
 ```
 
 ### Tunnel arguments
@@ -371,7 +373,14 @@ A `NO_TASKS` frame always appears alone and terminates parsing.
 ```
 raw[0..7] = hostname_bytes XOR first_non_loopback_MAC
 raw[4..5] ^= PID (uniqueness per process)
-raw[6..7] ^= mode_marker (0xC0=connect, 0xB1=bind) XOR port
+
+Connect-out / HTTPS:
+  raw[6] ^= 0xC0           (connect-out marker)
+  raw[7] ^= port_low_byte
+
+Bind:
+  raw[6] ^= port_low_byte
+  raw[7] ^= port_high_byte ^ 0xB1   (bind marker)
 ```
 
 The session ID is deterministic for a given host + process + mode, allowing the server to correlate reconnections.

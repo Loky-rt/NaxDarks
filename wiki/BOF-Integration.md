@@ -18,17 +18,19 @@ The SDK is an independent library. The agent consumes it as a pre-built static l
 │  │  tcp.c       │──▶│  commands.c  │    │  drain async       │    │
 │  │  https.c     │    │              │    │  results every     │    │
 │  │  tcp_bind.c  │    │  CMD_BOF ────│──┐ │  heartbeat cycle   │    │
-│  │              │    │  CMD_ASYNC ──│─┐│ │                    │    │
-│  │  init:       │    │  CMD_JOBS ──│─┤│ │  nax_async_drain() │    │
-│  │  nax_bof_    │    │  CMD_KILL ──│─┤│ │        │           │    │
-│  │  sdk_init()  │    │             │ │││ │        ▼           │    │
-│  └──────────────┘    └─────────────┘ │││ │  callback sends    │    │
-│                                      │││ │  RESULT frame      │    │
-│  ┌───────────────────────────────────┼┼┤ │                    │    │
-│  │           ELF BOF SDK             │││ └────────────────────┘    │
-│  │                                   │││                           │
-│  │  nax_bof_execute() ◀─────────────┘││                           │
-│  │  nax_async_start()  ◀─────────────┘│                           │
+│  │  graph.c     │    │  CMD_ASYNC ──│─┐│ │                    │    │
+│  │  gitlab.c    │    │  CMD_JOBS ──│─┤│ │  nax_async_drain() │    │
+│  │              │    │  CMD_KILL ──│─┤│ │        │           │    │
+│  │  init:       │    │             │ │││ │        ▼           │    │
+│  │  nax_bof_    │    │             │ │││ │  callback sends    │    │
+│  │  sdk_init()  │    │             │ │││ │  RESULT frame      │    │
+│  └──────────────┘    └─────────────┘ │││ └────────────────────┘    │
+│                                      │││                           │
+│  ┌───────────────────────────────────┼┤│                           │
+│  │           ELF BOF SDK             ││└───────────────────────    │
+│  │                                   ││                            │
+│  │  nax_bof_execute() ◀─────────────┘│                            │
+│  │  nax_async_start()  ◀─────────────┘                            │
 │  │  nax_async_list()   ◀──────────────┘                           │
 │  │  nax_async_kill()   ◀──────────────┘                           │
 │  │  nax_async_drain()  ◀──── heartbeat loop                       │
@@ -60,7 +62,9 @@ nax_linux/
 │   ├── Transport/
 │   │   ├── tcp.c               ← calls nax_bof_sdk_init() + nax_async_drain()
 │   │   ├── https.c             ← calls nax_bof_sdk_init() + nax_async_drain()
-│   │   └── tcp_bind.c          ← calls nax_bof_sdk_init() + nax_async_drain()
+│   │   ├── tcp_bind.c          ← calls nax_bof_sdk_init() + nax_async_drain()
+│   │   ├── graph.c             ← calls nax_bof_sdk_init() + nax_async_drain()
+│   │   └── gitlab.c            ← calls nax_bof_sdk_init() + nax_async_drain()
 │   └── Commands/
 │       └── commands.c          ← BOF dispatch: cmd_bof, cmd_bof_async, cmd_bof_jobs, cmd_bof_kill
 └── Makefile                    ← -Ideps/elf-bof/include + links libelf_bof_arm64.a/libelf_bof_x64.a
@@ -101,7 +105,7 @@ The agent does **not** compile any SDK source files. It only links the pre-built
 Each transport calls `nax_bof_sdk_init()` once at startup, before entering the heartbeat loop:
 
 ```c
-// tcp.c / https.c / tcp_bind.c
+// tcp.c / https.c / tcp_bind.c / graph.c / gitlab.c
 #include "nax_bof_sdk.h"
 
 extern void nax_bof_sdk_init(void);
@@ -200,6 +204,9 @@ C2 Server                    Agent                           Worker Thread
 ```c
 #include "bof_async.h"
 
+#define NAX_MAX_ASYNC_JOBS 8
+static uint32_t g_job_task_ids[NAX_MAX_ASYNC_JOBS] = {0};
+
 static uint8_t cmd_bof_async(NaxAgent *a, NaxTask *t, uint8_t **out, uint32_t *out_len)
 {
     // Parse bof_data + args (same format as sync)
@@ -207,9 +214,12 @@ static uint8_t cmd_bof_async(NaxAgent *a, NaxTask *t, uint8_t **out, uint32_t *o
 
     int idx = nax_async_start(t->task_id, bof_data, bof_size, bof_args, bof_args_len);
     if (idx < 0) {
-        *out = strdup("all job slots busy (max 8)");
+        *out = strdup("bof async: all job slots busy (max 8)");
         return NAX_STATUS_ERR;
     }
+
+    if (idx >= 0 && idx < NAX_MAX_ASYNC_JOBS)
+        g_job_task_ids[idx] = t->task_id;
 
     // Don't send result now — drain will deliver it later
     *out = NULL;
@@ -235,13 +245,14 @@ static void https_async_cb(uint32_t task_id, uint8_t status,
 
 static void nax_https_drain_async(NaxAgent *a) {
     nax_async_drain(https_async_cb, a);
+    nax_rvvm_async_drain(https_async_cb, a);
 }
 
 // In the heartbeat loop:
 while (a->running) {
     // ... send heartbeat, process tasks ...
 
-    nax_https_drain_async(a);  // deliver completed BOF results
+    nax_https_drain_async(a);  // deliver completed async results
 
     // ... sleep ...
 }
@@ -258,8 +269,22 @@ The callback receives the BOF's output and sends it as a normal RESULT frame wit
 ```c
 static uint8_t cmd_bof_jobs(NaxAgent *a, NaxTask *t, uint8_t **out, uint32_t *out_len)
 {
-    char buf[1024];
-    int n = nax_async_list(buf, sizeof(buf));
+    (void)a; (void)t;
+    char buf[1280];
+    int n = nax_async_list(buf, sizeof(buf) - 128);
+
+    int rv_busy = nax_rvvm_async_busy();
+
+    /* If RV64 is running, strip the "no active jobs" line from ELF-BOF list */
+    if (rv_busy && strstr(buf, "(no active jobs)")) {
+        n = 0;
+        buf[0] = '\0';
+    }
+
+    /* Append RV64 slot only when occupied — aligned with ELF-BOF list */
+    if (rv_busy)
+        n += snprintf(buf + n, sizeof(buf) - n, "  Job #8  rv64     running\n");
+
     *out = (uint8_t *)strdup(buf);
     *out_len = (uint32_t)n;
     return NAX_STATUS_OK;
@@ -271,24 +296,69 @@ Output example:
 ```
   Job #0  task=19  running
   Job #3  task=24  running
+  Job #8  rv64     running
 ```
+
+Job slots 0–7 are ELF-BOF async jobs managed by the SDK. Slot #8 is the RISC-V VM (see [RISC-V BOF Execution](RISC-V-BOF-Execution.md)).
 
 ### Kill job (CMD_BOF_KILL — 0x53)
 
 ```c
 static uint8_t cmd_bof_kill(NaxAgent *a, NaxTask *t, uint8_t **out, uint32_t *out_len)
 {
-    int idx = read_u32_le(t->args);
-    if (nax_async_kill(idx) == 0) {
-        *out = strdup("Job #N stop signal sent");
-        return NAX_STATUS_OK;
+    (void)a;
+    if (!t->args || t->args_len < 4) {
+        *out = (uint8_t *)strdup("jobkill: missing job index");
+        *out_len = (uint32_t)strlen((char *)*out);
+        return NAX_STATUS_ERR;
     }
-    *out = strdup("invalid job index or not running");
-    return NAX_STATUS_ERR;
+    int idx = (int)(t->args[0] | (t->args[1]<<8) | (t->args[2]<<16) | (t->args[3]<<24));
+
+    int kill_ok = 0;
+
+    if (idx == 8) {
+        /* RV64 interpreter slot */
+        kill_ok = (nax_rvvm_async_kill() == 0);
+    } else {
+        /* ELF-BOF async slots 0-7 */
+        kill_ok = (nax_async_kill(idx) == 0);
+    }
+
+    if (kill_ok) {
+        uint32_t killed_task_id = 0;
+        if (idx == 8) {
+            killed_task_id = nax_rvvm_async_task_id();
+        } else if (idx >= 0 && idx < NAX_MAX_ASYNC_JOBS) {
+            killed_task_id      = g_job_task_ids[idx];
+            g_job_task_ids[idx] = 0;
+        }
+        const char *kind = (idx == 8) ? "RV64" : "Async";
+        char msg[64]; snprintf(msg, sizeof(msg), "%s job #%d killed", kind, idx);
+        uint32_t msglen = (uint32_t)strlen(msg);
+        /* Response layout: [task_id(4 LE)][text message] */
+        uint8_t *resp = (uint8_t *)malloc(4 + msglen);
+        if (!resp) {
+            *out = (uint8_t *)strdup(msg); *out_len = msglen;
+            return NAX_STATUS_OK;
+        }
+        resp[0] = (uint8_t)(killed_task_id);
+        resp[1] = (uint8_t)(killed_task_id >> 8);
+        resp[2] = (uint8_t)(killed_task_id >> 16);
+        resp[3] = (uint8_t)(killed_task_id >> 24);
+        memcpy(resp + 4, msg, msglen);
+        *out = resp; *out_len = 4 + msglen;
+        return NAX_STATUS_OK;
+    } else {
+        *out = (uint8_t *)strdup("jobkill: invalid job index or not running");
+        *out_len = (uint32_t)strlen((char *)*out);
+        return NAX_STATUS_ERR;
+    }
 }
 ```
 
-`nax_async_kill()` writes to the job's stop pipe. The BOF detects it via `BeaconGetStopJobEvent()` and exits cooperatively. Non-cooperative BOFs will run until completion regardless.
+For ELF-BOF jobs (0–7), `nax_async_kill()` writes to the job's stop pipe. The BOF detects it via `BeaconGetStopJobEvent()` and exits cooperatively. For the RISC-V slot (#8), see [RISC-V BOF Execution](RISC-V-BOF-Execution.md).
+
+The kill response includes the original `task_id` as a 4-byte LE prefix before the message text, allowing the C2 to match the kill result to the pending async task.
 
 ---
 
@@ -300,8 +370,8 @@ static uint8_t cmd_bof_kill(NaxAgent *a, NaxTask *t, uint8_t **out, uint32_t *ou
 | `nax_bof_execute()` | `elf_bof.h` | `cmd_bof` | Execute BOF synchronously |
 | `nax_async_start()` | `bof_async.h` | `cmd_bof_async` | Start BOF in background thread |
 | `nax_async_drain()` | `bof_async.h` | Heartbeat loop | Deliver completed async results |
-| `nax_async_list()` | `bof_async.h` | `cmd_bof_jobs` | List active jobs |
-| `nax_async_kill()` | `bof_async.h` | `cmd_bof_kill` | Signal job to stop |
+| `nax_async_list()` | `bof_async.h` | `cmd_bof_jobs` | List active async jobs (slots 0–7) |
+| `nax_async_kill()` | `bof_async.h` | `cmd_bof_kill` | Signal async job to stop |
 | `nax_bof_register_symbol()` | `nax_bof_sdk.h` | _(not used yet)_ | Register custom symbols for BOFs |
 
 ---
@@ -341,8 +411,10 @@ Each transport has its own callback because the send mechanism differs:
 | Transport | Callback | Sends via |
 |-----------|----------|-----------|
 | HTTPS | `https_async_cb` | `https_send_result()` → profile-encoded POST |
-| TCP | `async_result_sender` | `send_encrypted()` → length-prefixed TCP |
-| TCP Bind | `bind_async_cb` | `send_encrypted(sock)` → length-prefixed to parent |
+| TCP | `async_result_sender` | `nax_build_result()` + `nax_encrypt()` → length-prefixed TCP |
+| TCP Bind | `bind_async_cb` | `send_encrypted(ctx->sock)` → length-prefixed to parent |
+| Graph | `graph_async_result_cb` | `graph_send_result_upload()` → Azure Blob PUT |
+| GitLab | `gitlab_async_result_cb` | `gitlab_send_result_upload()` → GitLab Files API |
 
 The SDK doesn't know about transports — it just calls the callback with the output. The agent decides how to deliver it.
 
@@ -375,5 +447,7 @@ No agent code changes needed unless the SDK API changes.
 | `src/Transport/tcp.c` | `nax_bof_sdk_init()` + `nax_drain_async_results()` |
 | `src/Transport/https.c` | `nax_bof_sdk_init()` + `nax_https_drain_async()` |
 | `src/Transport/tcp_bind.c` | `nax_bof_sdk_init()` + `nax_bind_drain_async()` |
+| `src/Transport/graph.c` | `nax_bof_sdk_init()` + `nax_async_drain()` |
+| `src/Transport/gitlab.c` | `nax_bof_sdk_init()` + `nax_async_drain()` |
 | `deps/elf-bof/include/` | SDK headers |
 | `deps/elf-bof/lib/` | Pre-built static libraries |

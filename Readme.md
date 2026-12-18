@@ -28,7 +28,7 @@ Forget depending on Python or Bash on the target machine. NaxDarks executes comp
 - **Sleep Obfuscation** - Sensitive data only (Transport HTTPS, GitLab, Azure)
 - **Proxy-aware** - auto-detects system HTTP proxy and tunnels through HTTP CONNECT with Basic auth support
 - **Stub packer** - ELF agent wrapped in encrypted loader, fileless execution via `O_TMPFILE + execveat`, `kernel keyring`, or `memfd_create` fallback
-- **.rodata encryption** - XOR-encrypted string table for .so builds, decrypted at load time
+- **.rodata encryption** - XOR-encrypted string table for .so and exe builds, decrypted at load time
 - **Configurable pre-profile** - GET/POST URIs, headers and User-Agent set per listener
 - **CRunner** - Write and execute pure C code on agents directly from the Adaptix UI; compiled server-side to `RV64` and executed via the `RISC-V` interpreter
 
@@ -71,9 +71,9 @@ bash install-dep.sh
 | `kill` | Kill process by PID |
 | `ifconfig` | Show network interfaces |
 | `zip` | Compress file or directory into ZIP |
-| `sleep` | Set beacon sleep interval in seconds (HTTPS and TCP connect-out) |
+| `sleep` | Set beacon sleep interval in seconds (all transports except TCP Bind) |
 | `bof` | Execute an ELF BOF (.o file) in-memory |
-| `bof_rv` | BOF execution (.rv64 file) via RV64IMA interpreter |
+| `bof_rv` | BOF execution (.rv64 file) via RV64IMA interpreter (Async) |
 | `exit` | Terminate the agent |
 | `socks` | Manage SOCKS proxy tunnel |
 | `rportfwd` | Manage reverse port forwarding |

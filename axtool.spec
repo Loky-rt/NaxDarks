@@ -89,7 +89,6 @@ extenders:
         - libcurl4-openssl-dev
         - libssl-dev
         - zlib1g-dev
-        - python3
         - make
     build:
       - 'find /root /home /opt /srv /mnt /tmp -type d -name NaxDarks* ! -path "*/AdaptixC2/*" -printf "%T@ %p\n" 2>/dev/null | sort -nr | head -n 1 | cut -d" " -f2- > nax_root.conf'

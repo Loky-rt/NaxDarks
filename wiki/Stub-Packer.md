@@ -57,14 +57,14 @@ make NAX_TCP_MODE=https NAX_C2_HOST=192.168.1.1 NAX_C2_PORT=443 ...
 
 # The Makefile automatically:
 #   a) Compiles the agent ELF
-#   b) Runs gen_stub_payload.py -> encrypts agent -> generates stub_payload.h
+#   b) Runs gen_stub_payload -> encrypts agent -> generates stub_payload.h
 #   c) Compiles stub.c with embedded payload -> overwrites the target binary
 #   d) Strips the final binary
 ```
 
 No manual steps required. The stub wrapping is automatic for all ELF builds (`NAX_FORMAT=elf`). It is disabled for shared library builds (`NAX_FORMAT=so`).
 
-> **Note:** `gen_stub_payload.sh` was replaced by `gen_stub_payload.py` in commit `3aa9eb4`. The Python script is a single self-contained file with no external dependencies and no inline shell/Python mixing.
+> **Note:** The encryption tool evolved from `gen_stub_payload.sh` → `gen_stub_payload.py` → `gen_stub_payload.c`. The current version is a standalone C program compiled natively by the Makefile (`gcc -O2`), with no external dependencies.
 
 ---
 
@@ -86,7 +86,7 @@ xorshift64 PRNG expansion → 32 bytes of key material
 XOR key (32 bytes)
 ```
 
-The KDF is implemented identically in Python (`gen_stub_payload.py`) and C (`stub.c`), producing the same key from the same inputs.
+The KDF is implemented identically in the build tool (`gen_stub_payload.c`) and the stub (`stub.c`), producing the same key from the same inputs.
 
 ### Passphrase Protection
 
@@ -158,13 +158,15 @@ The agent detaches from the controlling terminal, preventing it from receiving s
 
 ## Self-Delete Integration
 
-Before execution, the stub saves its own path:
+Before execution, the stub resolves its own path, saves it in `NAX_STUB_PATH`, and immediately deletes the binary from disk:
 
 ```c
-setenv("NAX_STUB_PATH", realpath(argv[0]), 1);
+// In stub.c — self_delete()
+set_stub_path_env(stub_path);   // setenv("NAX_STUB_PATH", ...)
+sc_unlink(stub_path);           // immediate deletion via syscall
 ```
 
-When the agent exits (or OPSEC detects a hostile environment), `nax_opsec_cleanup()` reads this variable and deletes the stub binary from disk:
+The binary is deleted **before** the agent starts executing. `NAX_STUB_PATH` remains set as a backup — if OPSEC detects a hostile environment, `nax_opsec_cleanup()` attempts deletion again:
 
 ```c
 // In opsec.c
@@ -203,11 +205,11 @@ After execution, the stub's address space is replaced by the agent. No residual 
 
 ## .so Builds: .rodata XOR Encryption
 
-For shared library (`.so`) builds where the stub cannot be used, the agent uses a different protection: the entire `.rodata` section is XOR-encrypted at build time by `rodata_crypt.py`.
+For shared library (`.so`) builds where the stub cannot be used, the agent uses a different protection: the entire `.rodata` section is XOR-encrypted at build time by `rodata_crypt.c`.
 
 ### How it works
 
-1. `rodata_crypt.py` runs as a post-build step on the `.so` binary
+1. `rodata_crypt.c` is compiled natively by the Makefile and runs as a post-build step on the `.so` binary
 2. It generates a random 32-byte XOR key and encrypts every byte in `.rodata` in-place
 3. The key, section offset, and length are embedded in the `.so` itself as exported symbols (`__rodata_xor_key`, `__rodata_xor_addr`, `__rodata_xor_len`)
 4. A `constructor(101)` in `shared.c` runs at `dlopen()` time, before `main()` or the agent thread starts
@@ -269,7 +271,7 @@ GLIBC_2.4
 | File | Description |
 |------|-------------|
 | `nax_linux/src/stub/stub.c` | Stub loader source (O_TMPFILE, keyring, memfd techniques) |
-| `nax_linux/src/stub/gen_stub_payload.py` | Encryption + header generation script (replaces gen_stub_payload.sh) |
-| `nax_linux/src/stub/rodata_crypt.py` | Post-build .rodata XOR encryption for .so builds |
+| `nax_linux/src/stub/gen_stub_payload.c` | Encryption + header generation tool (replaces gen_stub_payload.py) |
+| `nax_linux/src/stub/rodata_crypt.c` | Post-build .rodata XOR encryption for .so builds |
 | `nax_linux/src/stub/stub_payload.h` | Auto-generated encrypted payload (gitignored) |
 | `nax_linux/src/shared.c` | .so constructor: rodata decrypt + agent thread spawn |

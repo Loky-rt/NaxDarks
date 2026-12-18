@@ -187,8 +187,7 @@ Parent Agent                             Bind Agent
 ### Key behaviors
 
 - **AES key in beat:** The bind agent includes its AES key in the registration beat so the parent can register it with the C2 regardless of the parent's own key.
-- **Sleep before heartbeat:** The bind agent sleeps _before_ sending each heartbeat, giving the C2 time to queue tasks.
-- **Poll with timeout:** After sending a heartbeat, the agent polls for tasks with a timeout of `sleep_ms + 3s`. If no tasks arrive, it loops back to sleep.
+- **Passive slave:** The bind agent has no sleep of its own and never sends heartbeats unprompted. It blocks on `poll()` waiting for the parent to send data. When pending data exists, the poll timeout is 200 ms; otherwise the agent blocks indefinitely (`timeout = -1`).
 - **Reconnect on parent disconnect:** When the parent disconnects, the bind agent generates a new session ID and goes back to `accept()` waiting for a new parent.
 
 ### Files
@@ -289,8 +288,8 @@ Agent                          Azure Blob Container            C2 Listener
   │   ...                              │                           │
   │                                    │                           │
   │   (on task result)                 │                           │
-  ├── PUT r_<nonce>.dat ──────────────▶│                           │  RESULT
-  │   [agentCrc(4)][agentUID(16)]      │◀── GET r_<nonce>.dat ─────│
+  ├── PUT r_<nonce>_<seq8d>.dat ──────▶│                           │  RESULT
+  │   [agentCrc(4)][agentUID(16)]      │◀── GET r_*_seq.dat ───────│
   │   [encLen(4)][b64(AES(result))]    │─── 200 OK ───────────────▶│  process result
   └──────────────────────────── loop ──┘                           │
 ```
@@ -317,9 +316,9 @@ Every file uploaded by the agent uses the same format:
 |--------|-----------|-------------|
 | `c_<nonce>.dat` | Agent → Listener | Check-in (REGISTER or HEARTBEAT) |
 | `r_<nonce>.dat` | Listener → Agent | Response (tasks or NO_TASKS) |
-| `r_<nonce>.dat` | Agent → Listener | Command results and pivot relay data |
+| `r_<nonce>_<seq8d>.dat` | Agent → Listener | Command results and pivot relay data |
 
-The nonce is 16 random hex characters, unique per upload.
+The nonce is 16 random hex characters, unique per upload. Result files include an 8-digit zero-padded sequence number (e.g. `_00000003`) so the listener can process them in strict order.
 
 ### Key behaviors
 
@@ -397,6 +396,35 @@ az storage container create \
 ```
 
 > **OPSEC:** Container names appear in Azure activity logs. Use bland names like `sync-data`, `telemetry`, `backup-staging` — not `beacon-drops`.
+
+### Teardown
+
+Post-engagement cleanup for Azure resources. Run these commands to remove all traces:
+
+```
+# Delete all blobs in the container (catches any stragglers the sweep missed)
+az storage blob delete-batch \
+  --account-name stsyncdataprod01 \
+  --source sync-data \
+  --auth-mode key
+
+# Delete the container
+az storage container delete \
+  --name sync-data \
+  --account-name stsyncdataprod01 \
+  --auth-mode key
+
+# Delete the storage account
+az storage account delete \
+  --name stsyncdataprod01 \
+  --resource-group rg-sync \
+  --yes
+
+# Delete the resource group (removes everything)
+az group delete --name rg-sync --yes --no-wait
+```
+
+> Post-teardown check: Verify that az storage account list --resource-group rg-sync returns empty. Azure soft-deletes storage accounts for 14 days — use az storage account list --include-deleted and az storage account recover if you need to verify no data remains.
 
 ---
 
@@ -565,7 +593,7 @@ GitLab parameters are written to `include/nax_config.h` by the builder using vol
 | `NAX_GITLAB_BRANCH_WRITE` / `NAX_GITLAB_BRANCH_LEN` | Listener `branch` (default: `main`) |
 | `NAX_GITLAB_REPO_PATH_WRITE` / `NAX_GITLAB_REPO_PATH_LEN` | Listener `repo_path` (default: empty) |
 | `NAX_GITLAB_POLL_MS` | Listener `poll_interval_ms` (default: 3000) |
-| `NAX_GITLAB_POLL_MAX` | Listener `poll_attempts` (default: 1) |
+| `NAX_GITLAB_POLL_MAX` | Listener `poll_attempts` (default: 15) |
 
 ### Comparison with Azure Blob (Graph) transport
 
@@ -576,7 +604,7 @@ GitLab parameters are written to `include/nax_config.h` by the builder using vol
 | Write model | Independent blob PUT operations | Git commits (serialized per branch) |
 | Concurrent writes | No conflict | HTTP 400 on conflict — retry required |
 | File content encoding | Binary (raw bytes) | base64 inside JSON API body |
-| Result file naming | `r_<nonce>_<seq>.dat` | `r_<nonce>_<seq8d>.dat` |
+| Result file naming | `r_<nonce>_<seq8d>.dat` | `r_<nonce>_<seq8d>.dat` |
 | Throughput | Higher (parallel blobs) | Lower (serialized commits) |
 | Infrastructure required | Azure Storage account | GitLab account + repository |
 | SAS / token expiry | 90-day SAS auto-generated | Token set by user, no auto-expiry |
@@ -694,28 +722,35 @@ HTTPS wraps encrypted data using the malleable profile's encoding pipeline (form
 
 ## In-Memory Execution
 
-The agent supports **fileless execution** via `memfd_create`. When the "In-Memory" option is enabled at build time, the build system produces a small **loader binary** instead of the agent directly:
+The agent supports **fileless execution** via a stub loader. When the "In-Memory" option is enabled at build time, the build system produces a small **loader binary** instead of the agent directly:
 
 ```
 Loader binary
   │
-  ├── memfd_create("") → anonymous fd
-  ├── write(fd, embedded_agent_elf)
+  ├── decrypt embedded agent ELF (XOR with derived key)
+  ├── prctl(PR_SET_NAME, "dbus-daemon") → camouflage
+  ├── setsid()
   ├── unlink(self) → delete loader from disk
   ├── double-fork → daemonize
-  ├── prctl(PR_SET_NAME, "dbus-daemon")
-  └── fexecve(fd) → execute agent from memory
+  └── exec (technique selected at compile time)
 ```
 
-The agent runs from an anonymous memory-backed file descriptor — no file on disk, no `/proc/pid/exe` pointing to a real path. The loader deletes itself after launching the agent.
+Three execution techniques are available, selected via `NAX_LOADER_METHOD` at compile time:
 
-Fallback chain if `memfd_create` is not available: `O_TMPFILE` on `/dev/shm` → `O_TMPFILE` on `/tmp` → unlinked file on `/dev/shm`.
+| Method | Technique | Description |
+|--------|-----------|-------------|
+| 0 (default) | Auto | Fallback chain: O_TMPFILE → keyring → memfd |
+| 1 | `O_TMPFILE` + `execveat(AT_EMPTY_PATH)` | No memfd, no named file, evades fanotify |
+| 2 | Kernel keyring (`big_key`) | No fd, no inode, no VFS — userland exec |
+| 3 | `memfd_create` | Anonymous fd via `/proc/self/fd/N` — fallback for older kernels |
+
+The default auto mode tries all three in order of evasion quality. The agent runs without a file on disk — the loader deletes itself before executing the agent.
 
 ---
 
 ## Tunnels
 
-All three transports support the Adaptix tunnel system for **SOCKS proxy** and **reverse port forwarding**. Tunnel data is multiplexed into the heartbeat loop via `nax_process_tunnels_ex()` and sent as `RESULT` frames with `NAX_STATUS_TUNNEL`.
+All five transports support the Adaptix tunnel system for **SOCKS proxy** and **reverse port forwarding**. Tunnel data is multiplexed into the heartbeat loop via `nax_process_tunnels_ex()` and sent as `RESULT` frames with `NAX_STATUS_TUNNEL`.
 
 Tunnel I/O is non-blocking and single-threaded — no additional threads are created. See `src/Commands/tunnel.c`.
 
